@@ -138,35 +138,45 @@ out geom;
         const cleanName = name.replace('Četrtna skupnost ', '');
         const id = zoneNameMap[name] || zoneNameMap[cleanName] || cleanName.toLowerCase().replace(/\s+/g, '-');
         
-        // Extract coordinates from geometry - get ALL points without simplification
-        let coordinates: number[][][] = [];
+        // Extract coordinates - treat multiple outer members as MultiPolygon
+        let coordinates: number[][][][] | number[][][] = [];
+        let geometryType: 'Polygon' | 'MultiPolygon' = 'Polygon';
         
         if (zone.members) {
           const outerMembers = zone.members.filter(m => m.role === 'outer' && m.geometry);
           if (outerMembers.length > 0) {
-            // CRITICAL FIX: Concatenate ALL outer members into a SINGLE ring
-            const allPoints: number[][] = [];
+            // CRITICAL: Each outer member is a SEPARATE polygon (MultiPolygon)
+            // This prevents fills from crossing zone boundaries
+            const polygons: number[][][][] = [];
+            
             outerMembers.forEach(member => {
-              if (member.geometry) {
-                member.geometry.forEach(point => {
-                  allPoints.push([point.lon, point.lat]);
-                });
+              if (member.geometry && member.geometry.length > 0) {
+                const points = member.geometry.map(point => [point.lon, point.lat]);
+                
+                // Close the polygon
+                if (points[0][0] !== points[points.length - 1][0] || 
+                    points[0][1] !== points[points.length - 1][1]) {
+                  points.push([...points[0]]);
+                }
+                
+                // Ensure counter-clockwise winding for fills to work
+                const ring = ensureCounterClockwise(points);
+                polygons.push([ring]);
               }
             });
             
-            // Close the polygon by ensuring first point = last point
-            if (allPoints.length > 0 && 
-                (allPoints[0][0] !== allPoints[allPoints.length - 1][0] || 
-                 allPoints[0][1] !== allPoints[allPoints.length - 1][1])) {
-              allPoints.push([...allPoints[0]]);
+            if (polygons.length === 1) {
+              // Single polygon - flatten to Polygon type
+              coordinates = polygons[0] as number[][][];
+              geometryType = 'Polygon';
+            } else if (polygons.length > 1) {
+              // Multiple polygons = MultiPolygon
+              coordinates = polygons as number[][][][];
+              geometryType = 'MultiPolygon';
             }
-            
-            // CRITICAL: Ensure counter-clockwise winding for GeoJSON (required for fill)
-            const ring = ensureCounterClockwise(allPoints);
-            coordinates = [ring];
           }
         } else if (zone.geometry) {
-          // Direct geometry - include all points
+          // Direct geometry - single polygon
           const points = zone.geometry.map(point => [point.lon, point.lat]);
           
           // Close the polygon
@@ -176,18 +186,27 @@ out geom;
             points.push([...points[0]]);
           }
           
-          // CRITICAL: Ensure counter-clockwise winding for GeoJSON (required for fill)
           const ring = ensureCounterClockwise(points);
-          coordinates = [ring];
+          coordinates = [ring] as number[][][];
+          geometryType = 'Polygon';
         }
         
-        const pointCount = coordinates.reduce((sum, ring) => sum + ring.length, 0);
-        console.log(`Zone ${name}: ${pointCount} points`);
+        // Calculate total points
+        let pointCount = 0;
+        if (geometryType === 'MultiPolygon') {
+          pointCount = (coordinates as number[][][][]).reduce((sum, poly) => 
+            sum + poly.reduce((s, ring) => s + ring.length, 0), 0);
+        } else {
+          pointCount = (coordinates as number[][][]).reduce((sum, ring) => sum + ring.length, 0);
+        }
+        
+        console.log(`Zone ${name}: ${pointCount} points (${geometryType})`);
         
         return {
           id,
           name: name,
           coordinates,
+          geometryType,
           osmId: zone.id,
           pointCount,
         };
