@@ -7,7 +7,9 @@ import { Card } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { ChevronDown, Package } from 'lucide-react';
+import { ChevronDown, Package, Leaf, Truck } from 'lucide-react';
+import { supabase } from '@/integrations/supabase/client';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 interface Order {
   orderId: string;
@@ -39,6 +41,22 @@ interface Zone {
   id: string;
   name: string;
   coordinates: number[][][];
+}
+
+interface Vehicle {
+  id: string;
+  name: string;
+  type: string;
+  capacity_kg: number;
+  co2_per_km: number;
+  available: boolean;
+}
+
+interface RouteMetrics {
+  distance_km: number;
+  co2_kg: number;
+  vehicle: Vehicle;
+  route_id: string;
 }
 
 // Ljubljana district communities - will be fetched from OpenStreetMap
@@ -91,6 +109,9 @@ export const CourierMap = () => {
   const [showOrderList, setShowOrderList] = useState(false);
   const [addedOrderIds, setAddedOrderIds] = useState<Set<string>>(new Set());
   const [zones, setZones] = useState<Zone[]>([]);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
+  const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
 
   const updateStopMarkers = (sortedStops: (CourierStop & { distance: number })[]) => {
     // Remove all existing stop markers
@@ -127,6 +148,11 @@ export const CourierMap = () => {
   const calculateRoute = async () => {
     if (!map.current || stops.length === 0) return;
 
+    if (!selectedVehicleId) {
+      toast.error('Please select a vehicle first');
+      return;
+    }
+
     // Calculate distances from origin to each stop
     const stopsWithDistance = stops.map(stop => {
       const from = turf.point(ORIGIN_POINT.coordinates);
@@ -148,50 +174,74 @@ export const CourierMap = () => {
       ORIGIN_POINT.coordinates
     ];
 
-    // Build Mapbox Directions API URL
-    const coordinatesString = routeCoordinates.map(c => `${c[0]},${c[1]}`).join(';');
-    const directionsUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordinatesString}?geometries=geojson&access_token=${MAPBOX_TOKEN}`;
-
     try {
-      const response = await fetch(directionsUrl);
-      const data = await response.json();
+      // Call backend API to calculate route with CO2 metrics
+      const deliveries = sortedStops.map(stop => {
+        const order = orders.find(o => o.orderId === stop.orderId);
+        return {
+          orderId: stop.orderId,
+          address: stop.label,
+          coordinates: stop.coordinates,
+          weight_kg: order?.weight || 0,
+          priority: order?.priority || 'standard',
+          window_start: order?.windowStart || '09:00',
+          window_end: order?.windowEnd || '17:00',
+          zone_name: null
+        };
+      });
 
-      if (data.routes && data.routes.length > 0) {
-        const route = data.routes[0].geometry;
-
-        // Remove existing route layer if present
-        if (map.current!.getSource('route')) {
-          map.current!.removeLayer('route');
-          map.current!.removeSource('route');
+      const { data, error } = await supabase.functions.invoke('calculate-route', {
+        body: {
+          coordinates: routeCoordinates,
+          deliveries,
+          vehicleId: selectedVehicleId
         }
+      });
 
-        // Add route to map
-        map.current!.addSource('route', {
-          type: 'geojson',
-          data: {
-            type: 'Feature',
-            properties: {},
-            geometry: route
-          }
-        });
+      if (error) throw error;
 
-        map.current!.addLayer({
-          id: 'route',
-          type: 'line',
-          source: 'route',
-          layout: {
-            'line-join': 'round',
-            'line-cap': 'round'
-          },
-          paint: {
-            'line-color': '#3b82f6',
-            'line-width': 4,
-            'line-opacity': 0.8
-          }
-        });
+      const { route, distance_km, co2_kg, vehicle, route_id } = data;
 
-        toast.success(`Route calculated: ${sortedStops.length} stops`);
+      // Store metrics
+      setRouteMetrics({
+        distance_km,
+        co2_kg,
+        vehicle,
+        route_id
+      });
+
+      // Remove existing route layer if present
+      if (map.current!.getSource('route')) {
+        map.current!.removeLayer('route');
+        map.current!.removeSource('route');
       }
+
+      // Add route to map
+      map.current!.addSource('route', {
+        type: 'geojson',
+        data: {
+          type: 'Feature',
+          properties: {},
+          geometry: route
+        }
+      });
+
+      map.current!.addLayer({
+        id: 'route',
+        type: 'line',
+        source: 'route',
+        layout: {
+          'line-join': 'round',
+          'line-cap': 'round'
+        },
+        paint: {
+          'line-color': '#3b82f6',
+          'line-width': 4,
+          'line-opacity': 0.8
+        }
+      });
+
+      toast.success(`Route: ${sortedStops.length} stops, ${distance_km.toFixed(2)}km, ${co2_kg.toFixed(2)}kg CO₂`);
     } catch (error) {
       console.error('Route calculation error:', error);
       toast.error('Failed to calculate route');
@@ -635,11 +685,12 @@ export const CourierMap = () => {
     }
 
     try {
-      const response = await fetch(
-        `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(order.fullAddress)}.json?access_token=${MAPBOX_TOKEN}&country=SI&proximity=14.5058,46.0569`
-      );
-      
-      const data = await response.json();
+      // Call backend geocoding API
+      const { data, error } = await supabase.functions.invoke('geocode', {
+        body: { address: order.fullAddress }
+      });
+
+      if (error) throw error;
       
       if (data.features && data.features.length > 0) {
         const [lng, lat] = data.features[0].center;
@@ -694,16 +745,36 @@ export const CourierMap = () => {
     }
   }, [stops, isMapReady]);
 
+  const loadVehicles = async () => {
+    const { data, error } = await supabase
+      .from('vehicles')
+      .select('*')
+      .eq('available', true);
+    
+    if (error) {
+      console.error('Failed to load vehicles:', error);
+      toast.error('Failed to load vehicles');
+      return;
+    }
+
+    setVehicles(data || []);
+    if (data && data.length > 0) {
+      setSelectedVehicleId(data[0].id);
+    }
+  };
+
   useEffect(() => {
     initializeMap();
     loadOrders();
+    loadVehicles();
   }, []);
 
   return (
     <div className="h-screen w-full flex flex-col bg-background">
       {isMapReady && (
         <>
-          <div className="absolute top-4 left-4 z-10 flex gap-2">
+          <div className="absolute top-4 left-4 z-10 flex flex-col gap-2">
+            <div className="flex gap-2">
             <Button 
               onClick={() => {
                 if (map.current) {
@@ -738,6 +809,52 @@ export const CourierMap = () => {
             >
               Clear Stops ({stops.length})
             </Button>
+            </div>
+
+            {/* Vehicle Selection */}
+            <Card className="p-3 bg-background flex items-center gap-3">
+              <Truck className="h-5 w-5 text-primary" />
+              <Select value={selectedVehicleId} onValueChange={setSelectedVehicleId}>
+                <SelectTrigger className="w-48">
+                  <SelectValue placeholder="Select vehicle" />
+                </SelectTrigger>
+                <SelectContent>
+                  {vehicles.map(vehicle => (
+                    <SelectItem key={vehicle.id} value={vehicle.id}>
+                      {vehicle.name} ({vehicle.capacity_kg}kg)
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Card>
+
+            {/* CO₂ Metrics Display */}
+            {routeMetrics && (
+              <Card className="p-4 bg-background space-y-2">
+                <div className="flex items-center gap-2 font-semibold text-primary">
+                  <Leaf className="h-5 w-5" />
+                  <span>Route Metrics</span>
+                </div>
+                <div className="space-y-1 text-sm">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Vehicle:</span>
+                    <span className="font-medium">{routeMetrics.vehicle.name}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Distance:</span>
+                    <span className="font-medium">{routeMetrics.distance_km.toFixed(2)} km</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">CO₂ Emissions:</span>
+                    <span className="font-medium text-green-600">{routeMetrics.co2_kg.toFixed(2)} kg</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Efficiency:</span>
+                    <span className="font-medium">{routeMetrics.vehicle.co2_per_km.toFixed(3)} kg/km</span>
+                  </div>
+                </div>
+              </Card>
+            )}
           </div>
           
           <Card className="absolute top-20 left-4 z-10 w-96 max-h-[calc(100vh-8rem)] flex flex-col bg-background">
