@@ -14,7 +14,133 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      deliveries: {
+        Row: {
+          address: string
+          created_at: string | null
+          id: string
+          latitude: number
+          longitude: number
+          order_id: string
+          priority: string
+          route_id: string | null
+          sequence_number: number | null
+          weight_kg: number
+          window_end: string
+          window_start: string
+          zone_name: string | null
+        }
+        Insert: {
+          address: string
+          created_at?: string | null
+          id?: string
+          latitude: number
+          longitude: number
+          order_id: string
+          priority: string
+          route_id?: string | null
+          sequence_number?: number | null
+          weight_kg: number
+          window_end: string
+          window_start: string
+          zone_name?: string | null
+        }
+        Update: {
+          address?: string
+          created_at?: string | null
+          id?: string
+          latitude?: number
+          longitude?: number
+          order_id?: string
+          priority?: string
+          route_id?: string | null
+          sequence_number?: number | null
+          weight_kg?: number
+          window_end?: string
+          window_start?: string
+          zone_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "deliveries_route_id_fkey"
+            columns: ["route_id"]
+            isOneToOne: false
+            referencedRelation: "routes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      routes: {
+        Row: {
+          created_at: string | null
+          id: string
+          status: Database["public"]["Enums"]["delivery_status"] | null
+          total_co2_kg: number | null
+          total_distance_km: number | null
+          total_weight_kg: number | null
+          updated_at: string | null
+          vehicle_id: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          status?: Database["public"]["Enums"]["delivery_status"] | null
+          total_co2_kg?: number | null
+          total_distance_km?: number | null
+          total_weight_kg?: number | null
+          updated_at?: string | null
+          vehicle_id?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          status?: Database["public"]["Enums"]["delivery_status"] | null
+          total_co2_kg?: number | null
+          total_distance_km?: number | null
+          total_weight_kg?: number | null
+          updated_at?: string | null
+          vehicle_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "routes_vehicle_id_fkey"
+            columns: ["vehicle_id"]
+            isOneToOne: false
+            referencedRelation: "vehicles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      vehicles: {
+        Row: {
+          available: boolean | null
+          capacity_kg: number
+          co2_per_km: number
+          created_at: string | null
+          id: string
+          name: string
+          type: Database["public"]["Enums"]["vehicle_type"]
+        }
+        Insert: {
+          available?: boolean | null
+          capacity_kg: number
+          co2_per_km: number
+          created_at?: string | null
+          id?: string
+          name: string
+          type: Database["public"]["Enums"]["vehicle_type"]
+        }
+        Update: {
+          available?: boolean | null
+          capacity_kg?: number
+          co2_per_km?: number
+          created_at?: string | null
+          id?: string
+          name?: string
+          type?: Database["public"]["Enums"]["vehicle_type"]
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -23,7 +149,8 @@ export type Database = {
       [_ in never]: never
     }
     Enums: {
-      [_ in never]: never
+      delivery_status: "pending" | "in_progress" | "completed" | "cancelled"
+      vehicle_type: "van" | "truck" | "bike" | "electric_van"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -150,6 +277,9 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      delivery_status: ["pending", "in_progress", "completed", "cancelled"],
+      vehicle_type: ["van", "truck", "bike", "electric_van"],
+    },
   },
 } as const
