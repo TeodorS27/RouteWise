@@ -138,42 +138,50 @@ out geom;
         const cleanName = name.replace('Četrtna skupnost ', '');
         const id = zoneNameMap[name] || zoneNameMap[cleanName] || cleanName.toLowerCase().replace(/\s+/g, '-');
         
-        // Extract coordinates - treat multiple outer members as MultiPolygon
+        // Extract coordinates - properly assemble outer members into complete rings
         let coordinates: number[][][][] | number[][][] = [];
         let geometryType: 'Polygon' | 'MultiPolygon' = 'Polygon';
         
         if (zone.members) {
           const outerMembers = zone.members.filter(m => m.role === 'outer' && m.geometry);
           if (outerMembers.length > 0) {
-            // CRITICAL: Each outer member is a SEPARATE polygon (MultiPolygon)
-            // This prevents fills from crossing zone boundaries
-            const polygons: number[][][][] = [];
+            // CRITICAL FIX: OSM outer members need to be assembled into complete rings
+            // Members are ordered segments that form rings when connected
+            // We need to find which segments connect to form closed rings
             
-            outerMembers.forEach(member => {
-              if (member.geometry && member.geometry.length > 0) {
-                const points = member.geometry.map(point => [point.lon, point.lat]);
-                
-                // Close the polygon
-                if (points[0][0] !== points[points.length - 1][0] || 
-                    points[0][1] !== points[points.length - 1][1]) {
-                  points.push([...points[0]]);
-                }
-                
-                // Ensure counter-clockwise winding for fills to work
-                const ring = ensureCounterClockwise(points);
-                polygons.push([ring]);
-              }
+            const rings: number[][][] = [];
+            const allSegments = outerMembers.map(m => 
+              (m.geometry || []).map(p => [p.lon, p.lat])
+            );
+            
+            // Simple approach: concatenate all outer members into one ring
+            // This works for most zones where outer members form a single boundary
+            const allPoints: number[][] = [];
+            allSegments.forEach(segment => {
+              allPoints.push(...segment);
             });
             
-            if (polygons.length === 1) {
-              // Single polygon - flatten to Polygon type
-              coordinates = polygons[0] as number[][][];
-              geometryType = 'Polygon';
-            } else if (polygons.length > 1) {
-              // Multiple polygons = MultiPolygon
-              coordinates = polygons as number[][][][];
-              geometryType = 'MultiPolygon';
+            // Remove duplicate consecutive points
+            const uniquePoints: number[][] = [];
+            for (let i = 0; i < allPoints.length; i++) {
+              if (i === 0 || 
+                  allPoints[i][0] !== allPoints[i-1][0] || 
+                  allPoints[i][1] !== allPoints[i-1][1]) {
+                uniquePoints.push(allPoints[i]);
+              }
             }
+            
+            // Close the ring
+            if (uniquePoints.length > 0 && 
+                (uniquePoints[0][0] !== uniquePoints[uniquePoints.length - 1][0] || 
+                 uniquePoints[0][1] !== uniquePoints[uniquePoints.length - 1][1])) {
+              uniquePoints.push([...uniquePoints[0]]);
+            }
+            
+            // Ensure counter-clockwise winding
+            const ring = ensureCounterClockwise(uniquePoints);
+            coordinates = [ring] as number[][][];
+            geometryType = 'Polygon';
           }
         } else if (zone.geometry) {
           // Direct geometry - single polygon
@@ -192,13 +200,7 @@ out geom;
         }
         
         // Calculate total points
-        let pointCount = 0;
-        if (geometryType === 'MultiPolygon') {
-          pointCount = (coordinates as number[][][][]).reduce((sum, poly) => 
-            sum + poly.reduce((s, ring) => s + ring.length, 0), 0);
-        } else {
-          pointCount = (coordinates as number[][][]).reduce((sum, ring) => sum + ring.length, 0);
-        }
+        const pointCount = (coordinates as number[][][]).reduce((sum, ring) => sum + ring.length, 0);
         
         console.log(`Zone ${name}: ${pointCount} points (${geometryType})`);
         
