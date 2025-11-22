@@ -91,7 +91,7 @@ const ZONE_COLORS: Record<string, string> = {
 
 // Fixed origin point
 const ORIGIN_POINT = {
-  coordinates: [14.4696, 46.0426] as [number, number], // Tehnološki park 22A, Ljubljana (near Pot za Brdom)
+  coordinates: [14.4697, 46.0427] as [number, number], // Tehnološki park 22A, Ljubljana
   label: 'Tehnološki park 22A, 1000 Ljubljana'
 };
 
