@@ -79,6 +79,16 @@ const LJUBLJANA_ZONES: Zone[] = [
   }
 ];
 
+const ZONE_COLORS: Record<string, string> = {
+  'center': '#3b82f6',      // blue
+  'bezigrad': '#10b981',    // green
+  'siska': '#f59e0b',       // amber
+  'moste-polje': '#ef4444', // red
+  'vic-rudnik': '#8b5cf6',  // purple
+  'crnuce': '#ec4899',      // pink
+  'sostro': '#14b8a6'       // teal
+};
+
 export const CourierMap = () => {
   const mapContainer = useRef<HTMLDivElement>(null);
   const map = useRef<mapboxgl.Map | null>(null);
@@ -137,14 +147,16 @@ export const CourierMap = () => {
           }
         });
 
+        const zoneColor = ZONE_COLORS[zone.id];
+
         // Zone fill
         map.current!.addLayer({
           id: `zone-fill-${zone.id}`,
           type: 'fill',
           source: `zone-${zone.id}`,
           paint: {
-            'fill-color': 'hsl(var(--primary))',
-            'fill-opacity': 0.1
+            'fill-color': zoneColor,
+            'fill-opacity': 0.25
           }
         });
 
@@ -154,9 +166,8 @@ export const CourierMap = () => {
           type: 'line',
           source: `zone-${zone.id}`,
           paint: {
-            'line-color': 'hsl(var(--primary))',
-            'line-width': 2,
-            'line-dasharray': [2, 2]
+            'line-color': zoneColor,
+            'line-width': 2.5
           }
         });
       });
