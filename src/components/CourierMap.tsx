@@ -108,6 +108,38 @@ export const CourierMap = () => {
   const [searchAddress, setSearchAddress] = useState('');
   const [stops, setStops] = useState<CourierStop[]>([]);
 
+  const updateStopMarkers = (sortedStops: (CourierStop & { distance: number })[]) => {
+    // Remove all existing stop markers
+    stopMarkers.current.forEach(marker => marker.remove());
+    stopMarkers.current = [];
+
+    // Add numbered markers for sorted stops
+    sortedStops.forEach((stop, index) => {
+      const stopEl = document.createElement('div');
+      stopEl.style.position = 'relative';
+      stopEl.style.width = '32px';
+      stopEl.style.height = '32px';
+      stopEl.style.borderRadius = '50%';
+      stopEl.style.backgroundColor = '#3b82f6';
+      stopEl.style.border = '3px solid white';
+      stopEl.style.boxShadow = '0 2px 4px rgba(0,0,0,0.3)';
+      stopEl.style.display = 'flex';
+      stopEl.style.alignItems = 'center';
+      stopEl.style.justifyContent = 'center';
+      stopEl.style.fontWeight = 'bold';
+      stopEl.style.fontSize = '14px';
+      stopEl.style.color = 'white';
+      stopEl.textContent = (index + 1).toString();
+      
+      const marker = new mapboxgl.Marker(stopEl)
+        .setLngLat(stop.coordinates)
+        .setPopup(new mapboxgl.Popup().setHTML(`<strong>Stop ${index + 1}</strong><br/>${stop.label}<br/>Distance: ${stop.distance.toFixed(2)} km`))
+        .addTo(map.current!);
+      
+      stopMarkers.current.push(marker);
+    });
+  };
+
   const calculateRoute = async () => {
     if (!map.current || stops.length === 0) return;
 
@@ -121,6 +153,9 @@ export const CourierMap = () => {
 
     // Sort by distance (closest to furthest)
     const sortedStops = [...stopsWithDistance].sort((a, b) => a.distance - b.distance);
+
+    // Update markers with numbers
+    updateStopMarkers(sortedStops);
 
     // Create route coordinates: origin -> stops -> origin
     const routeCoordinates = [
@@ -171,7 +206,7 @@ export const CourierMap = () => {
           }
         });
 
-        toast.success('Route calculated successfully');
+        toast.success(`Route calculated: ${sortedStops.length} stops`);
       }
     } catch (error) {
       console.error('Route calculation error:', error);
@@ -330,22 +365,6 @@ export const CourierMap = () => {
         };
         
         setStops(prev => [...prev, newStop]);
-        
-        // Add marker for the new stop
-        const stopEl = document.createElement('div');
-        stopEl.style.width = '20px';
-        stopEl.style.height = '20px';
-        stopEl.style.borderRadius = '50%';
-        stopEl.style.backgroundColor = '#3b82f6';
-        stopEl.style.border = '2px solid white';
-        stopEl.style.boxShadow = '0 2px 4px rgba(0,0,0,0.3)';
-        
-        const marker = new mapboxgl.Marker(stopEl)
-          .setLngLat([lng, lat])
-          .setPopup(new mapboxgl.Popup().setHTML(`<strong>${placeName}</strong>${foundZone ? `<br/>Zone: ${foundZone}` : ''}`))
-          .addTo(map.current!);
-        
-        stopMarkers.current.push(marker);
         
         // Clear search input
         setSearchAddress('');
