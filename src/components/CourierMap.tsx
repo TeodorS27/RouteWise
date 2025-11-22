@@ -773,8 +773,8 @@ export const CourierMap = () => {
     <div className="h-screen w-full flex flex-col bg-background">
       {isMapReady && (
         <>
-          <div className="absolute top-4 left-4 z-10 flex flex-col gap-2">
-            <div className="flex gap-2">
+          {/* Action Buttons */}
+          <div className="absolute top-4 left-4 z-10 flex gap-2">
             <Button 
               onClick={() => {
                 if (map.current) {
@@ -809,55 +809,10 @@ export const CourierMap = () => {
             >
               Clear Stops ({stops.length})
             </Button>
-            </div>
-
-            {/* Vehicle Selection */}
-            <Card className="p-3 bg-background flex items-center gap-3">
-              <Truck className="h-5 w-5 text-primary" />
-              <Select value={selectedVehicleId} onValueChange={setSelectedVehicleId}>
-                <SelectTrigger className="w-48">
-                  <SelectValue placeholder="Select vehicle" />
-                </SelectTrigger>
-                <SelectContent>
-                  {vehicles.map(vehicle => (
-                    <SelectItem key={vehicle.id} value={vehicle.id}>
-                      {vehicle.name} ({vehicle.capacity_kg}kg)
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Card>
-
-            {/* CO₂ Metrics Display */}
-            {routeMetrics && (
-              <Card className="p-4 bg-background space-y-2">
-                <div className="flex items-center gap-2 font-semibold text-primary">
-                  <Leaf className="h-5 w-5" />
-                  <span>Route Metrics</span>
-                </div>
-                <div className="space-y-1 text-sm">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Vehicle:</span>
-                    <span className="font-medium">{routeMetrics.vehicle.name}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Distance:</span>
-                    <span className="font-medium">{routeMetrics.distance_km.toFixed(2)} km</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">CO₂ Emissions:</span>
-                    <span className="font-medium text-green-600">{routeMetrics.co2_kg.toFixed(2)} kg</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Efficiency:</span>
-                    <span className="font-medium">{routeMetrics.vehicle.co2_per_km.toFixed(3)} kg/km</span>
-                  </div>
-                </div>
-              </Card>
-            )}
           </div>
           
-          <Card className="absolute top-20 left-4 z-10 w-96 max-h-[calc(100vh-8rem)] flex flex-col bg-background">
+          {/* Orders List */}
+          <Card className="absolute top-20 left-4 z-10 w-96 max-h-[calc(100vh-24rem)] flex flex-col bg-background">
             <Button 
               onClick={() => setShowOrderList(!showOrderList)}
               variant="outline"
@@ -916,6 +871,51 @@ export const CourierMap = () => {
               </ScrollArea>
             )}
           </Card>
+
+          {/* Vehicle Selection - Below Orders */}
+          <Card className="absolute bottom-4 left-4 z-10 p-3 bg-background flex items-center gap-3">
+            <Truck className="h-5 w-5 text-primary" />
+            <Select value={selectedVehicleId} onValueChange={setSelectedVehicleId}>
+              <SelectTrigger className="w-48 bg-background">
+                <SelectValue placeholder="Select vehicle" />
+              </SelectTrigger>
+              <SelectContent className="bg-background z-50">
+                {vehicles.map(vehicle => (
+                  <SelectItem key={vehicle.id} value={vehicle.id}>
+                    {vehicle.name} ({vehicle.capacity_kg}kg)
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Card>
+
+          {/* CO₂ Metrics Display - Right side */}
+          {routeMetrics && (
+            <Card className="absolute top-4 right-4 z-10 p-4 bg-background space-y-2 w-64">
+              <div className="flex items-center gap-2 font-semibold text-primary">
+                <Leaf className="h-5 w-5" />
+                <span>Route Metrics</span>
+              </div>
+              <div className="space-y-1 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Vehicle:</span>
+                  <span className="font-medium">{routeMetrics.vehicle.name}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Distance:</span>
+                  <span className="font-medium">{routeMetrics.distance_km.toFixed(2)} km</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">CO₂ Emissions:</span>
+                  <span className="font-medium text-green-600">{routeMetrics.co2_kg.toFixed(2)} kg</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Efficiency:</span>
+                  <span className="font-medium">{routeMetrics.vehicle.co2_per_km.toFixed(3)} kg/km</span>
+                </div>
+              </div>
+            </Card>
+          )}
         </>
       )}
       
