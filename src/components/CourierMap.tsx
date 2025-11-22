@@ -341,133 +341,73 @@ export const CourierMap = () => {
   };
 
   const fetchLjubljanaZones = async () => {
-    // Use approximate boundaries for Ljubljana districts
-    // These are based on general locations and will provide visual zones
-    const approximateZones: Zone[] = [
-      {
-        id: 'bezigrad',
-        name: 'Bežigrad',
-        coordinates: [[
-          [14.480, 46.060], [14.520, 46.060], [14.520, 46.080], [14.480, 46.080], [14.480, 46.060]
-        ]]
-      },
-      {
-        id: 'center',
-        name: 'Center',
-        coordinates: [[
-          [14.500, 46.045], [14.520, 46.045], [14.520, 46.060], [14.500, 46.060], [14.500, 46.045]
-        ]]
-      },
-      {
-        id: 'crnuce',
-        name: 'Črnuče',
-        coordinates: [[
-          [14.520, 46.080], [14.560, 46.080], [14.560, 46.110], [14.520, 46.110], [14.520, 46.080]
-        ]]
-      },
-      {
-        id: 'dravlje',
-        name: 'Dravlje',
-        coordinates: [[
-          [14.440, 46.065], [14.480, 46.065], [14.480, 46.090], [14.440, 46.090], [14.440, 46.065]
-        ]]
-      },
-      {
-        id: 'golovec',
-        name: 'Golovec',
-        coordinates: [[
-          [14.520, 46.035], [14.560, 46.035], [14.560, 46.055], [14.520, 46.055], [14.520, 46.035]
-        ]]
-      },
-      {
-        id: 'jarse',
-        name: 'Jarše',
-        coordinates: [[
-          [14.530, 46.065], [14.570, 46.065], [14.570, 46.085], [14.530, 46.085], [14.530, 46.065]
-        ]]
-      },
-      {
-        id: 'moste',
-        name: 'Moste',
-        coordinates: [[
-          [14.520, 46.055], [14.550, 46.055], [14.550, 46.070], [14.520, 46.070], [14.520, 46.055]
-        ]]
-      },
-      {
-        id: 'polje',
-        name: 'Polje',
-        coordinates: [[
-          [14.540, 46.030], [14.575, 46.030], [14.575, 46.050], [14.540, 46.050], [14.540, 46.030]
-        ]]
-      },
-      {
-        id: 'posavje',
-        name: 'Posavje',
-        coordinates: [[
-          [14.560, 46.020], [14.600, 46.020], [14.600, 46.040], [14.560, 46.040], [14.560, 46.020]
-        ]]
-      },
-      {
-        id: 'roznik',
-        name: 'Rožnik',
-        coordinates: [[
-          [14.470, 46.045], [14.500, 46.045], [14.500, 46.065], [14.470, 46.065], [14.470, 46.045]
-        ]]
-      },
-      {
-        id: 'rudnik',
-        name: 'Rudnik',
-        coordinates: [[
-          [14.460, 46.025], [14.490, 46.025], [14.490, 46.045], [14.460, 46.045], [14.460, 46.025]
-        ]]
-      },
-      {
-        id: 'sostro',
-        name: 'Sostro',
-        coordinates: [[
-          [14.560, 46.045], [14.600, 46.045], [14.600, 46.070], [14.560, 46.070], [14.560, 46.045]
-        ]]
-      },
-      {
-        id: 'sentvid',
-        name: 'Šentvid',
-        coordinates: [[
-          [14.440, 46.090], [14.480, 46.090], [14.480, 46.115], [14.440, 46.115], [14.440, 46.090]
-        ]]
-      },
-      {
-        id: 'siska',
-        name: 'Šiška',
-        coordinates: [[
-          [14.460, 46.060], [14.500, 46.060], [14.500, 46.085], [14.460, 46.085], [14.460, 46.060]
-        ]]
-      },
-      {
-        id: 'smarna-gora',
-        name: 'Šmarna gora',
-        coordinates: [[
-          [14.450, 46.110], [14.490, 46.110], [14.490, 46.135], [14.450, 46.135], [14.450, 46.110]
-        ]]
-      },
-      {
-        id: 'trnovo',
-        name: 'Trnovo',
-        coordinates: [[
-          [14.490, 46.025], [14.520, 46.025], [14.520, 46.045], [14.490, 46.045], [14.490, 46.025]
-        ]]
-      },
-      {
-        id: 'vic',
-        name: 'Vič',
-        coordinates: [[
-          [14.460, 46.015], [14.490, 46.015], [14.490, 46.035], [14.460, 46.035], [14.460, 46.015]
-        ]]
+    try {
+      // Query OpenStreetMap directly for Ljubljana districts using proper relation search
+      const query = `
+        [out:json][timeout:60];
+        area["name"="Ljubljana"]["boundary"="administrative"]->.ljubljana;
+        (
+          relation["boundary"="administrative"]["name"~"^(Bežigrad|Center|Črnuče|Dravlje|Golovec|Jarše|Moste|Polje|Posavje|Rožnik|Rudnik|Sostro|Šentvid|Šiška|Šmarna gora|Trnovo|Vič)$"](area.ljubljana);
+        );
+        out geom;
+      `;
+      
+      const response = await fetch('https://overpass-api.de/api/interpreter', {
+        method: 'POST',
+        body: query
+      });
+      
+      const data = await response.json();
+      
+      if (!data.elements || data.elements.length === 0) {
+        throw new Error('No zones found');
       }
-    ];
-    
-    setZones(approximateZones);
-    toast.success('Ljubljana districts loaded');
-    return approximateZones;
+      
+      const fetchedZones: Zone[] = data.elements
+        .filter((element: any) => element.tags && element.tags.name)
+        .map((element: any) => {
+          // Convert Overpass geometry to GeoJSON coordinates
+          const coordinates: number[][][] = [];
+          
+          if (element.members) {
+            // Group all outer way geometries into a single polygon
+            const outerWays = element.members.filter((m: any) => m.role === 'outer' && m.geometry);
+            
+            if (outerWays.length > 0) {
+              const allCoords: [number, number][] = [];
+              outerWays.forEach((way: any) => {
+                way.geometry.forEach((point: any) => {
+                  allCoords.push([point.lon, point.lat]);
+                });
+              });
+              
+              if (allCoords.length > 0) {
+                // Close the polygon if not already closed
+                if (allCoords[0][0] !== allCoords[allCoords.length - 1][0] || 
+                    allCoords[0][1] !== allCoords[allCoords.length - 1][1]) {
+                  allCoords.push(allCoords[0]);
+                }
+                coordinates.push(allCoords);
+              }
+            }
+          }
+          
+          return {
+            id: element.tags.name.toLowerCase().replace(/\s+/g, '-').replace(/č/g, 'c').replace(/š/g, 's').replace(/ž/g, 'z'),
+            name: element.tags.name,
+            coordinates: coordinates.length > 0 ? coordinates : [[]]
+          };
+        })
+        .filter((zone: Zone) => zone.coordinates.length > 0 && zone.coordinates[0].length > 0);
+      
+      setZones(fetchedZones);
+      toast.success(`Loaded ${fetchedZones.length} district boundaries`);
+      return fetchedZones;
+    } catch (error) {
+      console.error('Failed to fetch Ljubljana zones:', error);
+      toast.error('Failed to load zone boundaries');
+      return [];
+    }
   };
 
   const loadOrders = async () => {
