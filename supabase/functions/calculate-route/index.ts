@@ -47,6 +47,81 @@ function calculateDrivingTime(distanceKm: number): number {
   return (distanceKm / AVERAGE_SPEED_KMH) * 3600; // Convert hours to seconds
 }
 
+/**
+ * Parse time window string (HH:MM) to minutes since midnight
+ */
+function timeToMinutes(timeStr: string): number {
+  const [hours, minutes] = timeStr.split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+/**
+ * Check if two time windows overlap or are within 2 hours of each other
+ */
+function areTimeWindowsCompatible(window1Start: string, window1End: string, window2Start: string, window2End: string): boolean {
+  const w1Start = timeToMinutes(window1Start);
+  const w1End = timeToMinutes(window1End);
+  const w2Start = timeToMinutes(window2Start);
+  const w2End = timeToMinutes(window2End);
+  
+  // Check if windows overlap or are within 2 hours (120 minutes)
+  const gap = Math.min(Math.abs(w1Start - w2End), Math.abs(w2Start - w1End));
+  return gap <= 120 || (w1Start <= w2End && w2Start <= w1End);
+}
+
+/**
+ * Group deliveries by compatible time windows
+ */
+function groupByTimeWindow(deliveries: any[]): any[][] {
+  const groups: any[][] = [];
+  const used = new Set<number>();
+  
+  for (let i = 0; i < deliveries.length; i++) {
+    if (used.has(i)) continue;
+    
+    const group = [deliveries[i]];
+    used.add(i);
+    
+    for (let j = i + 1; j < deliveries.length; j++) {
+      if (used.has(j)) continue;
+      
+      // Check if this delivery is compatible with all deliveries in the group
+      const compatible = group.every(d => 
+        areTimeWindowsCompatible(d.window_start, d.window_end, deliveries[j].window_start, deliveries[j].window_end)
+      );
+      
+      if (compatible) {
+        group.push(deliveries[j]);
+        used.add(j);
+      }
+    }
+    
+    groups.push(group);
+  }
+  
+  return groups;
+}
+
+/**
+ * Optimize route based on priority and distance
+ */
+function optimizeRoute(origin: [number, number], deliveries: any[]): any[] {
+  // Sort by priority first (express > urgent > standard), then by distance from origin
+  const priorityWeight: { [key: string]: number } = { express: 3, urgent: 2, standard: 1 };
+  
+  return deliveries.sort((a, b) => {
+    const aPriority = a.priority?.toLowerCase() || 'standard';
+    const bPriority = b.priority?.toLowerCase() || 'standard';
+    const priorityDiff = (priorityWeight[bPriority] || 1) - (priorityWeight[aPriority] || 1);
+    if (priorityDiff !== 0) return priorityDiff;
+    
+    // If same priority, sort by distance from current position (greedy nearest neighbor)
+    const distA = haversineDistance(origin[1], origin[0], a.coordinates[1], a.coordinates[0]);
+    const distB = haversineDistance(origin[1], origin[0], b.coordinates[1], b.coordinates[0]);
+    return distA - distB;
+  });
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
@@ -60,26 +135,76 @@ serve(async (req) => {
       throw new Error('MAPBOX_API_KEY not configured');
     }
 
-    console.log('Calculating route for', coordinates.length, 'stops with vehicle', vehicleId);
+    console.log('Calculating route for', deliveries.length, 'deliveries with vehicle', vehicleId);
 
-    // Calculate total distance using Haversine formula (same as Java implementation)
-    let totalDistanceKm = 0;
-    const distanceMatrix: number[][] = [];
+    // Group deliveries by compatible time windows (2-hour window)
+    const timeGroups = groupByTimeWindow(deliveries);
+    console.log(`Grouped into ${timeGroups.length} time-compatible groups`);
     
-    for (let i = 0; i < coordinates.length - 1; i++) {
-      const [lon1, lat1] = coordinates[i];
-      const [lon2, lat2] = coordinates[i + 1];
+    // Select the largest compatible group (most deliveries in same time window)
+    const selectedGroup = timeGroups.reduce((max, group) => 
+      group.length > max.length ? group : max
+    , timeGroups[0]);
+    
+    console.log(`Selected group with ${selectedGroup.length} deliveries`);
+    
+    // Origin point (first coordinate)
+    const origin = coordinates[0];
+    
+    // Optimize route: sort by priority and distance
+    const optimizedDeliveries = optimizeRoute(origin, selectedGroup);
+    
+    // Build optimized coordinates
+    const optimizedCoordinates = [
+      origin,
+      ...optimizedDeliveries.map(d => d.coordinates),
+      origin // Return to origin
+    ];
+
+    // Calculate segment-by-segment metrics
+    const segments: any[] = [];
+    let cumulativeDistance = 0;
+    let cumulativeTime = 0;
+    
+    for (let i = 0; i < optimizedCoordinates.length - 1; i++) {
+      const [lon1, lat1] = optimizedCoordinates[i];
+      const [lon2, lat2] = optimizedCoordinates[i + 1];
       const segmentDistance = haversineDistance(lat1, lon1, lat2, lon2);
-      totalDistanceKm += segmentDistance;
-      distanceMatrix.push([lon1, lat1, lon2, lat2, segmentDistance]);
+      const segmentTime = calculateDrivingTime(segmentDistance);
       
-      console.log(`Segment ${i}: ${segmentDistance.toFixed(2)} km`);
+      cumulativeDistance += segmentDistance;
+      cumulativeTime += segmentTime;
+      
+      // Determine addresses
+      let fromAddress = 'Origin (Tehnološki park 22A, 1000 Ljubljana)';
+      let toAddress = 'Origin (Tehnološki park 22A, 1000 Ljubljana)';
+      
+      if (i > 0) {
+        fromAddress = optimizedDeliveries[i - 1].address;
+      }
+      if (i < optimizedDeliveries.length) {
+        toAddress = optimizedDeliveries[i].address;
+      }
+      
+      segments.push({
+        segment_number: i + 1,
+        from_address: fromAddress,
+        to_address: toAddress,
+        distance_km: segmentDistance,
+        time_minutes: segmentTime / 60,
+        cumulative_distance_km: cumulativeDistance,
+        cumulative_time_minutes: cumulativeTime / 60
+      });
+      
+      console.log(`Segment ${i + 1}: ${segmentDistance.toFixed(2)} km, ${(segmentTime / 60).toFixed(1)} min`);
     }
 
+    const totalDistanceKm = cumulativeDistance;
     console.log('Total distance (Haversine):', totalDistanceKm.toFixed(2), 'km');
+    console.log('Total time:', (cumulativeTime / 60).toFixed(1), 'minutes');
 
     // Build Mapbox Directions API URL for route geometry
-    const coordinatesString = coordinates.map((c: [number, number]) => `${c[0]},${c[1]}`).join(';');
+    const coordinatesString = optimizedCoordinates.map((c: [number, number]) => `${c[0]},${c[1]}`).join(';');
     const directionsUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordinatesString}?geometries=geojson&access_token=${MAPBOX_TOKEN}`;
 
     const response = await fetch(directionsUrl);
@@ -90,13 +215,10 @@ serve(async (req) => {
     }
 
     const route = data.routes[0];
-    const mapboxDistanceKm = route.distance / 1000; // Mapbox distance for comparison
-    
-    // Use Haversine distance (more accurate for direct routing like in Java implementation)
-    const distanceKm = totalDistanceKm;
+    const mapboxDistanceKm = route.distance / 1000;
     
     console.log('Mapbox distance:', mapboxDistanceKm.toFixed(2), 'km');
-    console.log('Using Haversine distance:', distanceKm.toFixed(2), 'km');
+    console.log('Using optimized Haversine distance:', totalDistanceKm.toFixed(2), 'km');
 
     // Initialize Supabase client
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
@@ -114,15 +236,21 @@ serve(async (req) => {
       throw new Error('Vehicle not found');
     }
 
-    const totalCO2 = distanceKm * vehicle.co2_per_km;
-    const totalWeight = deliveries.reduce((sum: number, d: any) => sum + d.weight_kg, 0);
+    const totalCO2 = totalDistanceKm * vehicle.co2_per_km;
+    const totalWeight = optimizedDeliveries.reduce((sum: number, d: any) => sum + d.weight_kg, 0);
+    
+    // Add CO2 emissions to each segment
+    const segmentsWithCO2 = segments.map(seg => ({
+      ...seg,
+      co2_kg: seg.distance_km * vehicle.co2_per_km
+    }));
 
     // Create route record
     const { data: routeData, error: routeError } = await supabase
       .from('routes')
       .insert({
         vehicle_id: vehicleId,
-        total_distance_km: distanceKm,
+        total_distance_km: totalDistanceKm,
         total_co2_kg: totalCO2,
         total_weight_kg: totalWeight,
         status: 'pending'
@@ -132,8 +260,8 @@ serve(async (req) => {
 
     if (routeError) throw routeError;
 
-    // Create delivery records
-    const deliveryRecords = deliveries.map((d: any, index: number) => ({
+    // Create delivery records for optimized deliveries
+    const deliveryRecords = optimizedDeliveries.map((d: any, index: number) => ({
       route_id: routeData.id,
       order_id: d.orderId,
       address: d.address,
@@ -155,10 +283,14 @@ serve(async (req) => {
 
     return new Response(JSON.stringify({
       route: route.geometry,
-      distance_km: distanceKm,
+      distance_km: totalDistanceKm,
       co2_kg: totalCO2,
       route_id: routeData.id,
-      vehicle: vehicle
+      vehicle: vehicle,
+      segments: segmentsWithCO2,
+      total_time_minutes: cumulativeTime / 60,
+      deliveries_count: optimizedDeliveries.length,
+      skipped_deliveries: deliveries.length - optimizedDeliveries.length
     }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
