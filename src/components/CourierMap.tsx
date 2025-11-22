@@ -7,7 +7,7 @@ import { Card } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { ChevronDown, Package, Leaf, Truck } from 'lucide-react';
+import { ChevronDown, Package, Leaf, Truck, TrendingUp } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { ljubljanaZones } from '@/data/ljubljanaZones';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -57,6 +57,8 @@ interface RouteSegment {
   segment_number: number;
   from_address: string;
   to_address: string;
+  from_time?: string | null;
+  to_time?: string | null;
   distance_km: number;
   time_minutes: number;
   co2_kg: number;
@@ -64,17 +66,34 @@ interface RouteSegment {
   cumulative_time_minutes: number;
 }
 
-interface RouteMetrics {
-  distance_km: number;
-  co2_kg: number;
-  vehicle: Vehicle;
+interface RouteResult {
   route_id: string;
+  time_bucket: number;
+  time_bucket_label: string;
+  vehicle: Vehicle;
+  polyline: [number, number][];
+  visits: any[];
   segments: RouteSegment[];
-  total_time_minutes: number;
+  distance_km: number;
+  time_minutes: number;
+  co2_kg: number;
+  weight_kg: number;
   deliveries_count: number;
-  skipped_deliveries: number;
-  vehicle_selection_reason?: string;
-  total_routes?: number;
+}
+
+interface RouteMetrics {
+  success: boolean;
+  routes: RouteResult[];
+  summary: {
+    total_routes: number;
+    total_deliveries: number;
+    skipped_deliveries: number;
+    total_distance_km: number;
+    total_time_minutes: number;
+    total_co2_kg: number;
+    co2_saved_kg: number;
+    time_buckets_used: string[];
+  };
 }
 
 // Ljubljana district communities - will be fetched from OpenStreetMap
@@ -210,63 +229,55 @@ export const CourierMap = () => {
 
       if (error) throw error;
 
-      const { route, distance_km, co2_kg, vehicle, route_id, segments, total_time_minutes, deliveries_count, skipped_deliveries, vehicle_selection_reason, total_routes } = data;
-
-      // Store metrics
-      setRouteMetrics({
-        distance_km,
-        co2_kg,
-        vehicle,
-        route_id,
-        segments: segments || [],
-        total_time_minutes: total_time_minutes || 0,
-        deliveries_count: deliveries_count || 0,
-        skipped_deliveries: skipped_deliveries || 0,
-        vehicle_selection_reason: vehicle_selection_reason,
-        total_routes: total_routes || 1
-      });
+      setRouteMetrics(data);
       
-      // Show vehicle selection info
-      if (vehicle_selection_reason) {
-        toast.success(vehicle_selection_reason);
+      if (data.summary.skipped_deliveries > 0) {
+        toast.info(`${data.summary.skipped_deliveries} deliveries skipped (incompatible time windows)`);
       }
+
+      // Clear existing routes
+      for (let i = 0; i < 10; i++) {
+        if (map.current!.getSource(`route-${i}`)) {
+          map.current!.removeLayer(`route-${i}`);
+          map.current!.removeSource(`route-${i}`);
+        }
+      }
+
+      // Add all routes to map with different colors
+      const routeColors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
       
-      if (skipped_deliveries > 0) {
-        toast.info(`Optimized route: ${deliveries_count} deliveries selected (${skipped_deliveries} outside time window)`);
-      }
+      data.routes.forEach((route: RouteResult, index: number) => {
+        const color = routeColors[index % routeColors.length];
+        
+        map.current!.addSource(`route-${index}`, {
+          type: 'geojson',
+          data: {
+            type: 'Feature',
+            properties: {},
+            geometry: {
+              type: 'LineString',
+              coordinates: route.polyline
+            }
+          }
+        });
 
-      // Remove existing route layer if present
-      if (map.current!.getSource('route')) {
-        map.current!.removeLayer('route');
-        map.current!.removeSource('route');
-      }
-
-      // Add route to map
-      map.current!.addSource('route', {
-        type: 'geojson',
-        data: {
-          type: 'Feature',
-          properties: {},
-          geometry: route
-        }
+        map.current!.addLayer({
+          id: `route-${index}`,
+          type: 'line',
+          source: `route-${index}`,
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round'
+          },
+          paint: {
+            'line-color': color,
+            'line-width': 4,
+            'line-opacity': 0.7
+          }
+        });
       });
 
-      map.current!.addLayer({
-        id: 'route',
-        type: 'line',
-        source: 'route',
-        layout: {
-          'line-join': 'round',
-          'line-cap': 'round'
-        },
-        paint: {
-          'line-color': '#3b82f6',
-          'line-width': 4,
-          'line-opacity': 0.8
-        }
-      });
-
-      toast.success(`Route optimized: ${deliveries_count} stops, ${distance_km.toFixed(2)}km, ${(total_time_minutes / 60).toFixed(1)}h, ${co2_kg.toFixed(2)}kg CO₂`);
+      toast.success(`✓ ${data.summary.total_routes} routes optimized: ${data.summary.total_deliveries} deliveries, ${data.summary.total_distance_km.toFixed(1)}km, ${data.summary.total_co2_kg.toFixed(2)}kg CO₂`);
     } catch (error) {
       console.error('Route calculation error:', error);
       toast.error('Failed to calculate route');
@@ -658,77 +669,102 @@ export const CourierMap = () => {
           </Card>
 
 
-          {/* Route Segments Table - Bottom Right */}
-          {routeMetrics && routeMetrics.segments && routeMetrics.segments.length > 0 && (
-            <Card className="absolute bottom-4 right-4 z-10 bg-background max-h-[400px] flex flex-col w-[600px]">
-              <div className="p-3 border-b space-y-2">
+          {/* Multi-Route Optimization Panel - Bottom Right */}
+          {routeMetrics && routeMetrics.routes && routeMetrics.routes.length > 0 && (
+            <Card className="absolute bottom-4 right-4 z-10 bg-background/95 backdrop-blur-sm max-h-[500px] flex flex-col w-[700px] shadow-lg border">
+              <div className="p-4 border-b space-y-3">
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 font-semibold text-primary text-sm">
+                  <div className="flex items-center gap-2 font-semibold text-sm">
                     <Truck className="h-4 w-4" />
-                    <span>Route Details</span>
+                    <span>Optimized Multi-Route Plan</span>
                   </div>
-                  <Badge variant="secondary" className="text-xs">{routeMetrics.deliveries_count} stops</Badge>
+                  <Badge variant="secondary">{routeMetrics.summary.total_routes} routes</Badge>
                 </div>
-                <div className="grid grid-cols-4 gap-3 text-xs">
-                  <div>
-                    <span className="text-muted-foreground">Vehicle:</span>
-                    <p className="font-medium">{routeMetrics.vehicle.name}</p>
+                
+                <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="p-2 bg-muted/30 rounded">
+                    <span className="text-muted-foreground block mb-1">Deliveries</span>
+                    <p className="font-semibold text-base">{routeMetrics.summary.total_deliveries}</p>
                   </div>
-                  <div>
-                    <span className="text-muted-foreground">Distance:</span>
-                    <p className="font-medium">{routeMetrics.distance_km.toFixed(1)} km</p>
+                  <div className="p-2 bg-muted/30 rounded">
+                    <span className="text-muted-foreground block mb-1">Distance</span>
+                    <p className="font-semibold text-base">{routeMetrics.summary.total_distance_km.toFixed(1)} km</p>
                   </div>
-                  <div>
-                    <span className="text-muted-foreground">Time:</span>
-                    <p className="font-medium">{(routeMetrics.total_time_minutes / 60).toFixed(1)}h</p>
+                  <div className="p-2 bg-muted/30 rounded">
+                    <span className="text-muted-foreground block mb-1">Time</span>
+                    <p className="font-semibold text-base">{(routeMetrics.summary.total_time_minutes / 60).toFixed(1)}h</p>
                   </div>
-                  <div>
-                    <span className="text-muted-foreground">CO₂:</span>
-                    <p className="font-medium text-green-600">{routeMetrics.co2_kg.toFixed(1)} kg</p>
+                  <div className="p-2 bg-muted/30 rounded">
+                    <span className="text-muted-foreground block mb-1">CO₂</span>
+                    <p className="font-semibold text-base text-amber-600">{routeMetrics.summary.total_co2_kg.toFixed(2)} kg</p>
+                  </div>
+                  <div className="p-2 bg-green-500/10 rounded border border-green-500/20">
+                    <span className="text-muted-foreground block mb-1">Saved</span>
+                    <p className="font-semibold text-base text-green-600">{routeMetrics.summary.co2_saved_kg.toFixed(2)} kg</p>
+                  </div>
+                  <div className="p-2 bg-muted/30 rounded">
+                    <span className="text-muted-foreground block mb-1">Windows</span>
+                    <p className="font-semibold text-base">{routeMetrics.summary.time_buckets_used.length}</p>
                   </div>
                 </div>
-                {routeMetrics.vehicle_selection_reason && (
-                  <div className="text-xs text-muted-foreground pt-2 border-t">
-                    <Leaf className="h-3 w-3 inline mr-1" />
-                    {routeMetrics.vehicle_selection_reason}
-                  </div>
-                )}
               </div>
+              
               <ScrollArea className="flex-1">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead className="w-8 text-xs">#</TableHead>
-                      <TableHead className="text-xs">From</TableHead>
-                      <TableHead className="text-xs">To</TableHead>
-                      <TableHead className="text-right text-xs">Dist</TableHead>
-                      <TableHead className="text-right text-xs">Time</TableHead>
-                      <TableHead className="text-right text-xs">CO₂</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {routeMetrics.segments.map((segment) => (
-                      <TableRow key={segment.segment_number} className="text-xs">
-                        <TableCell className="font-medium py-2">{segment.segment_number}</TableCell>
-                        <TableCell className="max-w-[150px] truncate py-2" title={segment.from_address}>
-                          {segment.from_address}
-                        </TableCell>
-                        <TableCell className="max-w-[150px] truncate py-2" title={segment.to_address}>
-                          {segment.to_address}
-                        </TableCell>
-                        <TableCell className="text-right py-2">
-                          {segment.distance_km.toFixed(1)}
-                        </TableCell>
-                        <TableCell className="text-right py-2">
-                          {segment.time_minutes.toFixed(0)}'
-                        </TableCell>
-                        <TableCell className="text-right text-green-600 py-2">
-                          {segment.co2_kg.toFixed(1)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                <div className="p-4 space-y-3">
+                  {routeMetrics.routes.map((route, routeIndex) => (
+                    <Card key={routeIndex} className="p-3 border">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between mb-2">
+                          <div className="flex items-center gap-2">
+                            <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center text-xs font-semibold">
+                              {routeIndex + 1}
+                            </div>
+                            <div>
+                              <div className="font-medium text-sm">{route.vehicle.name}</div>
+                              <div className="text-xs text-muted-foreground">{route.time_bucket_label}</div>
+                            </div>
+                          </div>
+                          <div className="text-right text-xs space-y-1">
+                            <div className="font-medium">{route.deliveries_count} stops</div>
+                            <div className="text-muted-foreground">{route.weight_kg.toFixed(1)}kg / {route.vehicle.capacity_kg}kg</div>
+                          </div>
+                        </div>
+                        
+                        <Table>
+                          <TableHeader>
+                            <TableRow>
+                              <TableHead className="text-xs h-6 py-1">#</TableHead>
+                              <TableHead className="text-xs h-6 py-1">From → To</TableHead>
+                              <TableHead className="text-xs h-6 py-1">Dist</TableHead>
+                              <TableHead className="text-xs h-6 py-1">Time</TableHead>
+                              <TableHead className="text-xs h-6 py-1">CO₂</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {route.segments.slice(0, 4).map((seg) => (
+                              <TableRow key={seg.segment_number}>
+                                <TableCell className="text-xs py-1 font-medium">{seg.segment_number}</TableCell>
+                                <TableCell className="text-xs py-1 max-w-[250px] truncate">
+                                  {seg.from_address.split(',')[0]} → {seg.to_address.split(',')[0]}
+                                </TableCell>
+                                <TableCell className="text-xs py-1">{seg.distance_km.toFixed(1)}km</TableCell>
+                                <TableCell className="text-xs py-1">{seg.time_minutes.toFixed(0)}m</TableCell>
+                                <TableCell className="text-xs py-1 text-green-600">{seg.co2_kg.toFixed(2)}kg</TableCell>
+                              </TableRow>
+                            ))}
+                            {route.segments.length > 4 && (
+                              <TableRow>
+                                <TableCell colSpan={5} className="text-xs py-1 text-center text-muted-foreground">
+                                  + {route.segments.length - 4} more segments
+                                </TableCell>
+                              </TableRow>
+                            )}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
               </ScrollArea>
             </Card>
           )}
