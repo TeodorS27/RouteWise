@@ -91,6 +91,8 @@ export const CourierMap = () => {
   const [showOrderList, setShowOrderList] = useState(false);
   const [addedOrderIds, setAddedOrderIds] = useState<Set<string>>(new Set());
   const [zones, setZones] = useState<Zone[]>([]);
+  const [isLoadingZones, setIsLoadingZones] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const updateStopMarkers = (sortedStops: (CourierStop & { distance: number })[]) => {
     // Remove all existing stop markers
@@ -338,6 +340,129 @@ export const CourierMap = () => {
     el.style.letterSpacing = '0.5px';
     el.style.boxShadow = '0 2px 8px rgba(0,0,0,0.15)';
     return el;
+  };
+
+  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setIsLoadingZones(true);
+    
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      
+      // Handle different GeoJSON formats
+      let features = data.features || [data];
+      
+      const uploadedZones: Zone[] = features
+        .filter((feature: any) => {
+          const name = feature.properties?.name || feature.properties?.NAME || feature.properties?.Name;
+          return LJUBLJANA_ZONE_NAMES.includes(name);
+        })
+        .map((feature: any) => {
+          const name = feature.properties?.name || feature.properties?.NAME || feature.properties?.Name;
+          let coordinates: number[][][] = [];
+          
+          if (feature.geometry.type === 'Polygon') {
+            coordinates = feature.geometry.coordinates;
+          } else if (feature.geometry.type === 'MultiPolygon') {
+            // Use the first polygon from MultiPolygon
+            coordinates = feature.geometry.coordinates[0];
+          }
+          
+          return {
+            id: name.toLowerCase().replace(/\s+/g, '-').replace(/č/g, 'c').replace(/š/g, 's').replace(/ž/g, 'z'),
+            name: name,
+            coordinates: coordinates
+          };
+        });
+      
+      if (uploadedZones.length > 0) {
+        setZones(uploadedZones);
+        toast.success(`Loaded ${uploadedZones.length} official district boundaries!`);
+        
+        // Re-render zones on map
+        if (map.current && isMapReady) {
+          renderZonesOnMap(uploadedZones);
+        }
+      } else {
+        toast.error('No matching districts found in file');
+      }
+    } catch (error) {
+      console.error('Failed to parse boundary file:', error);
+      toast.error('Failed to parse boundary file. Please ensure it\'s valid GeoJSON.');
+    } finally {
+      setIsLoadingZones(false);
+      // Reset file input
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const renderZonesOnMap = (zonesToRender: Zone[]) => {
+    if (!map.current) return;
+    
+    // Remove existing zone layers
+    zonesToRender.forEach((zone) => {
+      if (map.current!.getLayer(`zone-fill-${zone.id}`)) {
+        map.current!.removeLayer(`zone-fill-${zone.id}`);
+      }
+      if (map.current!.getLayer(`zone-border-${zone.id}`)) {
+        map.current!.removeLayer(`zone-border-${zone.id}`);
+      }
+      if (map.current!.getSource(`zone-${zone.id}`)) {
+        map.current!.removeSource(`zone-${zone.id}`);
+      }
+    });
+    
+    // Add new zone layers
+    zonesToRender.forEach((zone, index) => {
+      if (zone.coordinates.length === 0 || zone.coordinates[0].length === 0) return;
+      
+      map.current!.addSource(`zone-${zone.id}`, {
+        type: 'geojson',
+        data: {
+          type: 'Feature',
+          properties: { name: zone.name },
+          geometry: {
+            type: 'Polygon',
+            coordinates: zone.coordinates
+          }
+        }
+      });
+
+      const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
+
+      map.current!.addLayer({
+        id: `zone-fill-${zone.id}`,
+        type: 'fill',
+        source: `zone-${zone.id}`,
+        paint: {
+          'fill-color': zoneColor,
+          'fill-opacity': 0.25
+        }
+      });
+
+      map.current!.addLayer({
+        id: `zone-border-${zone.id}`,
+        type: 'line',
+        source: `zone-${zone.id}`,
+        paint: {
+          'line-color': zoneColor,
+          'line-width': 2.5
+        }
+      });
+
+      const center = turf.center(turf.polygon(zone.coordinates));
+      new mapboxgl.Marker({ 
+        element: createZoneLabel(zone.name, zoneColor),
+        anchor: 'center'
+      })
+        .setLngLat(center.geometry.coordinates as [number, number])
+        .addTo(map.current!);
+    });
   };
 
   const fetchLjubljanaZones = async () => {
@@ -703,7 +828,7 @@ export const CourierMap = () => {
     <div className="h-screen w-full flex flex-col bg-background">
       {isMapReady && (
         <>
-          <div className="absolute top-4 left-4 z-10 flex gap-2">
+          <div className="absolute top-4 left-4 z-10 flex gap-2 flex-wrap max-w-md">
             <Button 
               onClick={() => {
                 if (map.current) {
@@ -738,6 +863,20 @@ export const CourierMap = () => {
             >
               Clear Stops ({stops.length})
             </Button>
+            <Button
+              onClick={() => fileInputRef.current?.click()}
+              variant="default"
+              disabled={isLoadingZones}
+            >
+              {isLoadingZones ? 'Loading...' : 'Upload Zone Boundaries'}
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,.geojson"
+              onChange={handleFileUpload}
+              className="hidden"
+            />
           </div>
           
           <Card className="absolute top-20 left-4 z-10 w-96 max-h-[calc(100vh-8rem)] flex flex-col bg-background">
