@@ -414,8 +414,14 @@ export const CourierMap = () => {
     }
 
     try {
+      // Handle "nan" values by constructing address from street and house number
+      let searchAddress = order.fullAddress;
+      if (order.fullAddress.includes('nan') || order.city === 'nan' || !order.city) {
+        searchAddress = `${order.street} ${order.houseNumber}, Ljubljana, Slovenia`.replace(/\s+/g, ' ').trim();
+      }
+      
       const response = await fetch(
-        `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(order.fullAddress)}.json?access_token=${MAPBOX_TOKEN}&country=SI&proximity=14.5058,46.0569`
+        `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(searchAddress)}.json?access_token=${MAPBOX_TOKEN}&country=SI&proximity=14.5058,46.0569`
       );
       
       const data = await response.json();
