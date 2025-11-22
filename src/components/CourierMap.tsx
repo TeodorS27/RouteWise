@@ -370,7 +370,8 @@ export const CourierMap = () => {
 
   const loadOrders = async () => {
     try {
-      const response = await fetch('/orders/orders_fixed.csv');
+      // Add cache-busting parameter to ensure fresh file read
+      const response = await fetch(`/orders/orders_fixed.csv?t=${Date.now()}`);
       const csvText = await response.text();
       
       const lines = csvText.split('\n').slice(1); // Skip header
