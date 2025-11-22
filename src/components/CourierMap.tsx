@@ -98,24 +98,26 @@ interface RouteMetrics {
 
 // Ljubljana district communities - will be fetched from OpenStreetMap
 const LJUBLJANA_ZONE_NAMES = [
-  'Bežigrad',
-  'Center',
-  'Črnuče',
-  'Dravlje',
-  'Golovec',
-  'Jarše',
-  'Moste',
-  'Polje',
-  'Posavje',
-  'Rožnik',
-  'Rudnik',
-  'Sostro',
-  'Šentvid',
-  'Šiška',
-  'Šmarna gora',
-  'Trnovo',
-  'Vič'
+  'Center', 'Bežigrad', 'Vič', 'Moste', 'Šiška', 'Rožnik', 'Črnuče', 
+  'Polje', 'Jarše', 'Posavje', 'Golovec', 'Rudnik', 'Trnovo', 
+  'Sostro', 'Dravlje', 'Šmarna gora', 'Šentvid'
 ];
+
+// Try to load zones from OSM data first, fall back to local data
+const getZones = (): Zone[] => {
+  try {
+    const osmZones = localStorage.getItem('ljubljanaZonesOSM');
+    if (osmZones) {
+      const parsed = JSON.parse(osmZones);
+      console.log('Using OpenStreetMap zone data');
+      return parsed;
+    }
+  } catch (error) {
+    console.error('Error loading OSM zones:', error);
+  }
+  console.log('Using local approximate zone data');
+  return ljubljanaZones;
+};
 
 // Generate distinct colors for all zones
 const ZONE_COLORS = [
@@ -427,10 +429,14 @@ export const CourierMap = () => {
 
   const fetchLjubljanaZones = async () => {
     try {
-      // Load high-precision zone boundaries from official data
-      setZones(ljubljanaZones);
-      toast.success(`Loaded ${ljubljanaZones.length} district boundaries`);
-      return ljubljanaZones;
+      // Load zone boundaries from OpenStreetMap if available, otherwise use local data
+      const loadedZones = getZones();
+      setZones(loadedZones);
+      
+      // Check if we're using OSM data
+      const usingOSM = localStorage.getItem('ljubljanaZonesOSM') !== null;
+      toast.success(`Loaded ${loadedZones.length} district boundaries ${usingOSM ? 'from OpenStreetMap' : '(approximate)'}`);
+      return loadedZones;
     } catch (error) {
       console.error('Failed to load zones:', error);
       toast.error('Failed to load zone boundaries');
