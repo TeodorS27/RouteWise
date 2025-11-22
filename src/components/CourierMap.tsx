@@ -41,8 +41,8 @@ interface CourierPosition {
 interface Zone {
   id: string;
   name: string;
-  coordinates: number[][][] | number[][][][];
-  geometryType?: 'Polygon' | 'MultiPolygon';
+  coordinates: number[][][];
+  geometryType?: 'Polygon';
 }
 
 interface Vehicle {
@@ -341,16 +341,9 @@ export const CourierMap = () => {
       fetchedZones.forEach((zone, index) => {
         if (!zone.coordinates || zone.coordinates.length === 0) return;
         
-        const geomType = zone.geometryType || 'Polygon';
-        console.log(`Rendering zone ${zone.name} as ${geomType}`);
+        console.log(`Rendering zone ${zone.name} with ${zone.coordinates[0].length} points`);
         
-        // Build proper GeoJSON geometry based on type
-        const geometry: any = {
-          type: geomType,
-          coordinates: zone.coordinates
-        };
-        
-        // Use proper Polygon or MultiPolygon with MAXIMUM precision
+        // Use proper Polygon with MAXIMUM precision
         map.current!.addSource(`zone-${zone.id}`, {
           type: 'geojson',
           data: {
@@ -359,7 +352,10 @@ export const CourierMap = () => {
               name: zone.name,
               id: zone.id
             },
-            geometry
+            geometry: {
+              type: 'Polygon',
+              coordinates: zone.coordinates
+            }
           },
           // CRITICAL: Maximum precision, zero simplification
           tolerance: 0,
@@ -399,16 +395,8 @@ export const CourierMap = () => {
           }
         });
 
-        // Add zone label ONLY (not affecting shape)
-        // Calculate center based on geometry type
-        let center;
-        if (geomType === 'MultiPolygon') {
-          // For MultiPolygon, use the center of the first polygon
-          const firstPoly = (zone.coordinates as number[][][][])[0];
-          center = turf.center(turf.polygon(firstPoly));
-        } else {
-          center = turf.center(turf.polygon(zone.coordinates as number[][][]));
-        }
+        // Add zone label
+        const center = turf.center(turf.polygon(zone.coordinates));
         new mapboxgl.Marker({ 
           element: createZoneLabel(zone.name, zoneColor),
           anchor: 'center'
@@ -555,25 +543,8 @@ export const CourierMap = () => {
           if (!zone.coordinates || zone.coordinates.length === 0) continue;
           
           try {
-            let isInZone = false;
-            
-            if (zone.geometryType === 'MultiPolygon') {
-              // Check each polygon in the multipolygon
-              const multiCoords = zone.coordinates as number[][][][];
-              for (const polyCoords of multiCoords) {
-                const polygon = turf.polygon(polyCoords);
-                if (turf.booleanPointInPolygon(point, polygon)) {
-                  isInZone = true;
-                  break;
-                }
-              }
-            } else {
-              // Single polygon
-              const polygon = turf.polygon(zone.coordinates as number[][][]);
-              isInZone = turf.booleanPointInPolygon(point, polygon);
-            }
-            
-            if (isInZone) {
+            const polygon = turf.polygon(zone.coordinates);
+            if (turf.booleanPointInPolygon(point, polygon)) {
               foundZone = zone.name;
               break;
             }
