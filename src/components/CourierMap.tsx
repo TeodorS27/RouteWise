@@ -41,68 +41,34 @@ interface Zone {
   coordinates: number[][][];
 }
 
-// Ljubljana major zones with approximate boundaries
-const LJUBLJANA_ZONES: Zone[] = [
-  {
-    id: 'center',
-    name: 'Center',
-    coordinates: [[
-      [14.500, 46.045], [14.520, 46.045], [14.520, 46.060], [14.500, 46.060], [14.500, 46.045]
-    ]]
-  },
-  {
-    id: 'bezigrad',
-    name: 'Bežigrad',
-    coordinates: [[
-      [14.480, 46.060], [14.520, 46.060], [14.520, 46.080], [14.480, 46.080], [14.480, 46.060]
-    ]]
-  },
-  {
-    id: 'siska',
-    name: 'Šiška',
-    coordinates: [[
-      [14.460, 46.060], [14.500, 46.060], [14.500, 46.085], [14.460, 46.085], [14.460, 46.060]
-    ]]
-  },
-  {
-    id: 'moste-polje',
-    name: 'Moste-Polje',
-    coordinates: [[
-      [14.520, 46.030], [14.560, 46.030], [14.560, 46.060], [14.520, 46.060], [14.520, 46.030]
-    ]]
-  },
-  {
-    id: 'vic-rudnik',
-    name: 'Vič-Rudnik',
-    coordinates: [[
-      [14.460, 46.020], [14.500, 46.020], [14.500, 46.045], [14.460, 46.045], [14.460, 46.020]
-    ]]
-  },
-  {
-    id: 'crnuce',
-    name: 'Črnuče',
-    coordinates: [[
-      [14.520, 46.080], [14.560, 46.080], [14.560, 46.110], [14.520, 46.110], [14.520, 46.080]
-    ]]
-  },
-  {
-    id: 'sostro',
-    name: 'Sostro',
-    coordinates: [[
-      [14.560, 46.045], [14.600, 46.045], [14.600, 46.075], [14.560, 46.075], [14.560, 46.045]
-    ]]
-  }
+// Ljubljana district communities - will be fetched from OpenStreetMap
+const LJUBLJANA_ZONE_NAMES = [
+  'Bežigrad',
+  'Center',
+  'Črnuče',
+  'Dravlje',
+  'Golovec',
+  'Jarše',
+  'Moste',
+  'Polje',
+  'Posavje',
+  'Rožnik',
+  'Rudnik',
+  'Sostro',
+  'Šentvid',
+  'Šiška',
+  'Šmarna gora',
+  'Trnovo',
+  'Vič'
 ];
 
-const ZONE_COLORS: Record<string, string> = {
-  'center': '#3b82f6',      // blue
-  'bezigrad': '#10b981',    // green
-  'siska': '#f59e0b',       // amber
-  'moste-polje': '#ef4444', // red
-  'vic-rudnik': '#8b5cf6',  // purple
-  'crnuce': '#ec4899',      // pink
-  'sostro': '#14b8a6'       // teal
-};
+// Generate distinct colors for all zones
+const ZONE_COLORS = [
+  '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', 
+  '#ec4899', '#14b8a6', '#f97316', '#06b6d4', '#84cc16',
+  '#a855f7', '#f43f5e', '#64748b', '#0ea5e9', '#eab308',
+  '#6366f1', '#22c55e'
+];
 
 // Fixed origin point
 const ORIGIN_POINT = {
@@ -124,6 +90,7 @@ export const CourierMap = () => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [showOrderList, setShowOrderList] = useState(false);
   const [addedOrderIds, setAddedOrderIds] = useState<Set<string>>(new Set());
+  const [zones, setZones] = useState<Zone[]>([]);
 
   const updateStopMarkers = (sortedStops: (CourierStop & { distance: number })[]) => {
     // Remove all existing stop markers
@@ -251,9 +218,9 @@ export const CourierMap = () => {
       'top-right'
     );
 
-    map.current.on('load', () => {
+    map.current.on('load', async () => {
       setIsMapReady(true);
-      toast.success('Map loaded! Add stops to create a route.');
+      toast.success('Map loaded! Loading zone boundaries...');
       
       // Add traffic layer
       map.current!.addSource('mapbox-traffic', {
@@ -279,8 +246,12 @@ export const CourierMap = () => {
         }
       });
       
-      // Add zone boundaries
-      LJUBLJANA_ZONES.forEach(zone => {
+      // Fetch and add zone boundaries
+      const fetchedZones = await fetchLjubljanaZones();
+      
+      fetchedZones.forEach((zone, index) => {
+        if (zone.coordinates.length === 0 || zone.coordinates[0].length === 0) return;
+        
         map.current!.addSource(`zone-${zone.id}`, {
           type: 'geojson',
           data: {
@@ -293,7 +264,7 @@ export const CourierMap = () => {
           }
         });
 
-        const zoneColor = ZONE_COLORS[zone.id];
+        const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
 
         // Zone fill
         map.current!.addLayer({
@@ -316,13 +287,11 @@ export const CourierMap = () => {
             'line-width': 2.5
           }
         });
-      });
 
-      // Add zone labels
-      LJUBLJANA_ZONES.forEach(zone => {
+        // Add zone label
         const center = turf.center(turf.polygon(zone.coordinates));
         new mapboxgl.Marker({ 
-          element: createZoneLabel(zone.name),
+          element: createZoneLabel(zone.name, zoneColor),
           anchor: 'center'
         })
           .setLngLat(center.geometry.coordinates as [number, number])
@@ -352,20 +321,76 @@ export const CourierMap = () => {
     });
   };
 
-  const createZoneLabel = (name: string) => {
+  const createZoneLabel = (name: string, color: string) => {
     const el = document.createElement('div');
     el.className = 'zone-label';
     el.textContent = name;
-    el.style.padding = '4px 8px';
-    el.style.backgroundColor = 'hsl(var(--background))';
-    el.style.border = '1px solid hsl(var(--border))';
-    el.style.borderRadius = '4px';
-    el.style.fontSize = '12px';
-    el.style.fontWeight = '600';
-    el.style.color = 'hsl(var(--foreground))';
+    el.style.padding = '6px 12px';
+    el.style.backgroundColor = color;
+    el.style.border = 'none';
+    el.style.borderRadius = '8px';
+    el.style.fontSize = '11px';
+    el.style.fontWeight = '700';
+    el.style.color = 'white';
     el.style.pointerEvents = 'none';
     el.style.whiteSpace = 'nowrap';
+    el.style.textTransform = 'uppercase';
+    el.style.letterSpacing = '0.5px';
+    el.style.boxShadow = '0 2px 8px rgba(0,0,0,0.15)';
     return el;
+  };
+
+  const fetchLjubljanaZones = async () => {
+    try {
+      const query = `
+        [out:json][timeout:25];
+        area["name"="Ljubljana"]["admin_level"="8"]->.ljubljana;
+        (
+          relation["boundary"="administrative"]["admin_level"="10"](area.ljubljana);
+        );
+        out geom;
+      `;
+      
+      const response = await fetch('https://overpass-api.de/api/interpreter', {
+        method: 'POST',
+        body: query
+      });
+      
+      const data = await response.json();
+      
+      const fetchedZones: Zone[] = data.elements
+        .filter((element: any) => element.tags && element.tags.name)
+        .map((element: any) => {
+          // Convert Overpass geometry to GeoJSON coordinates
+          const coordinates: number[][][] = [];
+          
+          if (element.members) {
+            const ways = element.members.filter((m: any) => m.type === 'way');
+            const outerWays = ways.filter((m: any) => m.role === 'outer');
+            
+            outerWays.forEach((way: any) => {
+              if (way.geometry) {
+                const coords = way.geometry.map((point: any) => [point.lon, point.lat]);
+                coordinates.push(coords);
+              }
+            });
+          }
+          
+          return {
+            id: element.tags.name.toLowerCase().replace(/\s+/g, '-'),
+            name: element.tags.name,
+            coordinates: coordinates.length > 0 ? coordinates : [[[]]]
+          };
+        })
+        .filter((zone: Zone) => LJUBLJANA_ZONE_NAMES.includes(zone.name));
+      
+      setZones(fetchedZones);
+      return fetchedZones;
+    } catch (error) {
+      console.error('Failed to fetch Ljubljana zones:', error);
+      toast.error('Failed to load zone boundaries');
+      return [];
+    }
   };
 
   const loadOrders = async () => {
@@ -443,7 +468,8 @@ export const CourierMap = () => {
         const point = turf.point([lng, lat]);
         let foundZone: string | null = null;
         
-        for (const zone of LJUBLJANA_ZONES) {
+        for (const zone of zones) {
+          if (zone.coordinates.length === 0 || zone.coordinates[0].length === 0) continue;
           const polygon = turf.polygon(zone.coordinates);
           if (turf.booleanPointInPolygon(point, polygon)) {
             foundZone = zone.name;
