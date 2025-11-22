@@ -379,23 +379,38 @@ export const CourierMap = () => {
       for (const line of lines) {
         if (!line.trim()) continue;
         
-        // Parse CSV line considering quoted fields
-        const matches = line.match(/(".*?"|[^,]+)(?=\s*,|\s*$)/g);
-        if (!matches || matches.length < 10) continue;
+        // Parse CSV properly handling quoted fields with commas
+        const fields: string[] = [];
+        let currentField = '';
+        let inQuotes = false;
         
-        const cleanValue = (val: string) => val.replace(/^"|"$/g, '').trim();
+        for (let i = 0; i < line.length; i++) {
+          const char = line[i];
+          
+          if (char === '"') {
+            inQuotes = !inQuotes;
+          } else if (char === ',' && !inQuotes) {
+            fields.push(currentField.trim());
+            currentField = '';
+          } else {
+            currentField += char;
+          }
+        }
+        fields.push(currentField.trim()); // Add last field
+        
+        if (fields.length < 10) continue;
         
         parsedOrders.push({
-          orderId: cleanValue(matches[0]),
-          weight: parseFloat(cleanValue(matches[1])),
-          priority: cleanValue(matches[2]),
-          windowStart: cleanValue(matches[3]),
-          windowEnd: cleanValue(matches[4]),
-          street: cleanValue(matches[5]),
-          houseNumber: cleanValue(matches[6]),
-          postalCode: cleanValue(matches[7]),
-          city: cleanValue(matches[8]),
-          fullAddress: cleanValue(matches[9])
+          orderId: fields[0],
+          weight: parseFloat(fields[1]),
+          priority: fields[2],
+          windowStart: fields[3],
+          windowEnd: fields[4],
+          street: fields[5],
+          houseNumber: fields[6],
+          postalCode: fields[7],
+          city: fields[8],
+          fullAddress: fields[9]
         });
       }
       
