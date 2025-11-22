@@ -126,14 +126,34 @@ out geom;
         if (zone.members) {
           const outerMembers = zone.members.filter(m => m.role === 'outer' && m.geometry);
           if (outerMembers.length > 0) {
-            // Include EVERY point from the geometry - no simplification
-            coordinates = outerMembers.map(member => 
-              (member.geometry || []).map(point => [point.lon, point.lat])
-            );
+            // CRITICAL FIX: Concatenate ALL outer members into a SINGLE ring
+            // Previously, each member became a separate ring, causing only the first to render
+            const allPoints: number[][] = [];
+            outerMembers.forEach(member => {
+              if (member.geometry) {
+                member.geometry.forEach(point => {
+                  allPoints.push([point.lon, point.lat]);
+                });
+              }
+            });
+            // Close the polygon by ensuring first point = last point
+            if (allPoints.length > 0 && 
+                (allPoints[0][0] !== allPoints[allPoints.length - 1][0] || 
+                 allPoints[0][1] !== allPoints[allPoints.length - 1][1])) {
+              allPoints.push([...allPoints[0]]);
+            }
+            coordinates = [allPoints];
           }
         } else if (zone.geometry) {
           // Direct geometry - include all points
-          coordinates = [zone.geometry.map(point => [point.lon, point.lat])];
+          const points = zone.geometry.map(point => [point.lon, point.lat]);
+          // Close the polygon
+          if (points.length > 0 && 
+              (points[0][0] !== points[points.length - 1][0] || 
+               points[0][1] !== points[points.length - 1][1])) {
+            points.push([...points[0]]);
+          }
+          coordinates = [points];
         }
         
         const pointCount = coordinates.reduce((sum, ring) => sum + ring.length, 0);
