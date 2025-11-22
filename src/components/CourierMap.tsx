@@ -693,33 +693,33 @@ export const CourierMap = () => {
             </Select>
           </Card>
 
-          {/* Route Segments Table - Right side */}
+          {/* Route Segments Table - Bottom Right */}
           {routeMetrics && routeMetrics.segments && routeMetrics.segments.length > 0 && (
-            <Card className="absolute top-4 right-4 z-10 bg-background max-h-[calc(100vh-8rem)] flex flex-col w-[800px]">
-              <div className="p-4 border-b">
+            <Card className="absolute bottom-4 right-4 z-10 bg-background max-h-[400px] flex flex-col w-[600px]">
+              <div className="p-3 border-b">
                 <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2 font-semibold text-primary">
-                    <Leaf className="h-5 w-5" />
-                    <span>Optimized Route Details</span>
+                  <div className="flex items-center gap-2 font-semibold text-primary text-sm">
+                    <Leaf className="h-4 w-4" />
+                    <span>Route Details</span>
                   </div>
-                  <Badge variant="secondary">{routeMetrics.deliveries_count} deliveries</Badge>
+                  <Badge variant="secondary" className="text-xs">{routeMetrics.deliveries_count} stops</Badge>
                 </div>
-                <div className="grid grid-cols-4 gap-4 text-sm">
+                <div className="grid grid-cols-4 gap-3 text-xs">
                   <div>
                     <span className="text-muted-foreground">Vehicle:</span>
                     <p className="font-medium">{routeMetrics.vehicle.name}</p>
                   </div>
                   <div>
-                    <span className="text-muted-foreground">Total Distance:</span>
-                    <p className="font-medium">{routeMetrics.distance_km.toFixed(2)} km</p>
+                    <span className="text-muted-foreground">Distance:</span>
+                    <p className="font-medium">{routeMetrics.distance_km.toFixed(1)} km</p>
                   </div>
                   <div>
-                    <span className="text-muted-foreground">Total Time:</span>
-                    <p className="font-medium">{(routeMetrics.total_time_minutes / 60).toFixed(1)} hours</p>
+                    <span className="text-muted-foreground">Time:</span>
+                    <p className="font-medium">{(routeMetrics.total_time_minutes / 60).toFixed(1)}h</p>
                   </div>
                   <div>
-                    <span className="text-muted-foreground">Total CO₂:</span>
-                    <p className="font-medium text-green-600">{routeMetrics.co2_kg.toFixed(2)} kg</p>
+                    <span className="text-muted-foreground">CO₂:</span>
+                    <p className="font-medium text-green-600">{routeMetrics.co2_kg.toFixed(1)} kg</p>
                   </div>
                 </div>
               </div>
@@ -727,32 +727,32 @@ export const CourierMap = () => {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-12">#</TableHead>
-                      <TableHead>From</TableHead>
-                      <TableHead>To</TableHead>
-                      <TableHead className="text-right">Distance</TableHead>
-                      <TableHead className="text-right">Time</TableHead>
-                      <TableHead className="text-right">CO₂</TableHead>
+                      <TableHead className="w-8 text-xs">#</TableHead>
+                      <TableHead className="text-xs">From</TableHead>
+                      <TableHead className="text-xs">To</TableHead>
+                      <TableHead className="text-right text-xs">Dist</TableHead>
+                      <TableHead className="text-right text-xs">Time</TableHead>
+                      <TableHead className="text-right text-xs">CO₂</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {routeMetrics.segments.map((segment) => (
-                      <TableRow key={segment.segment_number}>
-                        <TableCell className="font-medium">{segment.segment_number}</TableCell>
-                        <TableCell className="text-xs max-w-[200px] truncate" title={segment.from_address}>
+                      <TableRow key={segment.segment_number} className="text-xs">
+                        <TableCell className="font-medium py-2">{segment.segment_number}</TableCell>
+                        <TableCell className="max-w-[150px] truncate py-2" title={segment.from_address}>
                           {segment.from_address}
                         </TableCell>
-                        <TableCell className="text-xs max-w-[200px] truncate" title={segment.to_address}>
+                        <TableCell className="max-w-[150px] truncate py-2" title={segment.to_address}>
                           {segment.to_address}
                         </TableCell>
-                        <TableCell className="text-right text-sm">
-                          {segment.distance_km.toFixed(2)} km
+                        <TableCell className="text-right py-2">
+                          {segment.distance_km.toFixed(1)}
                         </TableCell>
-                        <TableCell className="text-right text-sm">
-                          {segment.time_minutes.toFixed(0)} min
+                        <TableCell className="text-right py-2">
+                          {segment.time_minutes.toFixed(0)}'
                         </TableCell>
-                        <TableCell className="text-right text-sm text-green-600">
-                          {segment.co2_kg.toFixed(2)} kg
+                        <TableCell className="text-right text-green-600 py-2">
+                          {segment.co2_kg.toFixed(1)}
                         </TableCell>
                       </TableRow>
                     ))}
