@@ -341,56 +341,133 @@ export const CourierMap = () => {
   };
 
   const fetchLjubljanaZones = async () => {
-    try {
-      const query = `
-        [out:json][timeout:25];
-        area["name"="Ljubljana"]["admin_level"="8"]->.ljubljana;
-        (
-          relation["boundary"="administrative"]["admin_level"="10"](area.ljubljana);
-        );
-        out geom;
-      `;
-      
-      const response = await fetch('https://overpass-api.de/api/interpreter', {
-        method: 'POST',
-        body: query
-      });
-      
-      const data = await response.json();
-      
-      const fetchedZones: Zone[] = data.elements
-        .filter((element: any) => element.tags && element.tags.name)
-        .map((element: any) => {
-          // Convert Overpass geometry to GeoJSON coordinates
-          const coordinates: number[][][] = [];
-          
-          if (element.members) {
-            const ways = element.members.filter((m: any) => m.type === 'way');
-            const outerWays = ways.filter((m: any) => m.role === 'outer');
-            
-            outerWays.forEach((way: any) => {
-              if (way.geometry) {
-                const coords = way.geometry.map((point: any) => [point.lon, point.lat]);
-                coordinates.push(coords);
-              }
-            });
-          }
-          
-          return {
-            id: element.tags.name.toLowerCase().replace(/\s+/g, '-'),
-            name: element.tags.name,
-            coordinates: coordinates.length > 0 ? coordinates : [[[]]]
-          };
-        })
-        .filter((zone: Zone) => LJUBLJANA_ZONE_NAMES.includes(zone.name));
-      
-      setZones(fetchedZones);
-      return fetchedZones;
-    } catch (error) {
-      console.error('Failed to fetch Ljubljana zones:', error);
-      toast.error('Failed to load zone boundaries');
-      return [];
-    }
+    // Use approximate boundaries for Ljubljana districts
+    // These are based on general locations and will provide visual zones
+    const approximateZones: Zone[] = [
+      {
+        id: 'bezigrad',
+        name: 'Bežigrad',
+        coordinates: [[
+          [14.480, 46.060], [14.520, 46.060], [14.520, 46.080], [14.480, 46.080], [14.480, 46.060]
+        ]]
+      },
+      {
+        id: 'center',
+        name: 'Center',
+        coordinates: [[
+          [14.500, 46.045], [14.520, 46.045], [14.520, 46.060], [14.500, 46.060], [14.500, 46.045]
+        ]]
+      },
+      {
+        id: 'crnuce',
+        name: 'Črnuče',
+        coordinates: [[
+          [14.520, 46.080], [14.560, 46.080], [14.560, 46.110], [14.520, 46.110], [14.520, 46.080]
+        ]]
+      },
+      {
+        id: 'dravlje',
+        name: 'Dravlje',
+        coordinates: [[
+          [14.440, 46.065], [14.480, 46.065], [14.480, 46.090], [14.440, 46.090], [14.440, 46.065]
+        ]]
+      },
+      {
+        id: 'golovec',
+        name: 'Golovec',
+        coordinates: [[
+          [14.520, 46.035], [14.560, 46.035], [14.560, 46.055], [14.520, 46.055], [14.520, 46.035]
+        ]]
+      },
+      {
+        id: 'jarse',
+        name: 'Jarše',
+        coordinates: [[
+          [14.530, 46.065], [14.570, 46.065], [14.570, 46.085], [14.530, 46.085], [14.530, 46.065]
+        ]]
+      },
+      {
+        id: 'moste',
+        name: 'Moste',
+        coordinates: [[
+          [14.520, 46.055], [14.550, 46.055], [14.550, 46.070], [14.520, 46.070], [14.520, 46.055]
+        ]]
+      },
+      {
+        id: 'polje',
+        name: 'Polje',
+        coordinates: [[
+          [14.540, 46.030], [14.575, 46.030], [14.575, 46.050], [14.540, 46.050], [14.540, 46.030]
+        ]]
+      },
+      {
+        id: 'posavje',
+        name: 'Posavje',
+        coordinates: [[
+          [14.560, 46.020], [14.600, 46.020], [14.600, 46.040], [14.560, 46.040], [14.560, 46.020]
+        ]]
+      },
+      {
+        id: 'roznik',
+        name: 'Rožnik',
+        coordinates: [[
+          [14.470, 46.045], [14.500, 46.045], [14.500, 46.065], [14.470, 46.065], [14.470, 46.045]
+        ]]
+      },
+      {
+        id: 'rudnik',
+        name: 'Rudnik',
+        coordinates: [[
+          [14.460, 46.025], [14.490, 46.025], [14.490, 46.045], [14.460, 46.045], [14.460, 46.025]
+        ]]
+      },
+      {
+        id: 'sostro',
+        name: 'Sostro',
+        coordinates: [[
+          [14.560, 46.045], [14.600, 46.045], [14.600, 46.070], [14.560, 46.070], [14.560, 46.045]
+        ]]
+      },
+      {
+        id: 'sentvid',
+        name: 'Šentvid',
+        coordinates: [[
+          [14.440, 46.090], [14.480, 46.090], [14.480, 46.115], [14.440, 46.115], [14.440, 46.090]
+        ]]
+      },
+      {
+        id: 'siska',
+        name: 'Šiška',
+        coordinates: [[
+          [14.460, 46.060], [14.500, 46.060], [14.500, 46.085], [14.460, 46.085], [14.460, 46.060]
+        ]]
+      },
+      {
+        id: 'smarna-gora',
+        name: 'Šmarna gora',
+        coordinates: [[
+          [14.450, 46.110], [14.490, 46.110], [14.490, 46.135], [14.450, 46.135], [14.450, 46.110]
+        ]]
+      },
+      {
+        id: 'trnovo',
+        name: 'Trnovo',
+        coordinates: [[
+          [14.490, 46.025], [14.520, 46.025], [14.520, 46.045], [14.490, 46.045], [14.490, 46.025]
+        ]]
+      },
+      {
+        id: 'vic',
+        name: 'Vič',
+        coordinates: [[
+          [14.460, 46.015], [14.490, 46.015], [14.490, 46.035], [14.460, 46.035], [14.460, 46.015]
+        ]]
+      }
+    ];
+    
+    setZones(approximateZones);
+    toast.success('Ljubljana districts loaded');
+    return approximateZones;
   };
 
   const loadOrders = async () => {
