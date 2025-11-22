@@ -518,7 +518,7 @@ export const CourierMap = () => {
             </Button>
           </div>
           
-          <Card className="absolute top-4 right-4 z-10 w-96 max-h-[80vh] flex flex-col">
+          <Card className="absolute top-20 left-4 z-10 w-96 max-h-[calc(100vh-8rem)] flex flex-col bg-background">
             <Button 
               onClick={() => setShowOrderList(!showOrderList)}
               variant="outline"
@@ -532,7 +532,7 @@ export const CourierMap = () => {
             </Button>
             
             {showOrderList && (
-              <ScrollArea className="flex-1 max-h-[70vh]">
+              <ScrollArea className="h-[calc(100vh-12rem)]">
                 <div className="p-2 space-y-2">
                   {orders.map(order => (
                     <Card 
