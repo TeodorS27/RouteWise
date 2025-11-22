@@ -9,7 +9,6 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { ChevronDown, Package, Leaf, Truck } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ljubljanaZones } from '@/data/ljubljanaZones';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
@@ -74,6 +73,8 @@ interface RouteMetrics {
   total_time_minutes: number;
   deliveries_count: number;
   skipped_deliveries: number;
+  vehicle_selection_reason?: string;
+  total_routes?: number;
 }
 
 // Ljubljana district communities - will be fetched from OpenStreetMap
@@ -126,8 +127,6 @@ export const CourierMap = () => {
   const [showOrderList, setShowOrderList] = useState(false);
   const [addedOrderIds, setAddedOrderIds] = useState<Set<string>>(new Set());
   const [zones, setZones] = useState<Zone[]>([]);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
 
   const updateStopMarkers = (sortedStops: (CourierStop & { distance: number })[]) => {
@@ -164,11 +163,6 @@ export const CourierMap = () => {
 
   const calculateRoute = async () => {
     if (!map.current || stops.length === 0) return;
-
-    if (!selectedVehicleId) {
-      toast.error('Please select a vehicle first');
-      return;
-    }
 
     // Calculate distances from origin to each stop
     const stopsWithDistance = stops.map(stop => {
@@ -210,14 +204,13 @@ export const CourierMap = () => {
       const { data, error } = await supabase.functions.invoke('calculate-route', {
         body: {
           coordinates: routeCoordinates,
-          deliveries,
-          vehicleId: selectedVehicleId
+          deliveries
         }
       });
 
       if (error) throw error;
 
-      const { route, distance_km, co2_kg, vehicle, route_id, segments, total_time_minutes, deliveries_count, skipped_deliveries } = data;
+      const { route, distance_km, co2_kg, vehicle, route_id, segments, total_time_minutes, deliveries_count, skipped_deliveries, vehicle_selection_reason, total_routes } = data;
 
       // Store metrics
       setRouteMetrics({
@@ -228,8 +221,15 @@ export const CourierMap = () => {
         segments: segments || [],
         total_time_minutes: total_time_minutes || 0,
         deliveries_count: deliveries_count || 0,
-        skipped_deliveries: skipped_deliveries || 0
+        skipped_deliveries: skipped_deliveries || 0,
+        vehicle_selection_reason: vehicle_selection_reason,
+        total_routes: total_routes || 1
       });
+      
+      // Show vehicle selection info
+      if (vehicle_selection_reason) {
+        toast.success(vehicle_selection_reason);
+      }
       
       if (skipped_deliveries > 0) {
         toast.info(`Optimized route: ${deliveries_count} deliveries selected (${skipped_deliveries} outside time window)`);
@@ -549,28 +549,9 @@ export const CourierMap = () => {
     }
   }, [stops, isMapReady]);
 
-  const loadVehicles = async () => {
-    const { data, error } = await supabase
-      .from('vehicles')
-      .select('*')
-      .eq('available', true);
-    
-    if (error) {
-      console.error('Failed to load vehicles:', error);
-      toast.error('Failed to load vehicles');
-      return;
-    }
-
-    setVehicles(data || []);
-    if (data && data.length > 0) {
-      setSelectedVehicleId(data[0].id);
-    }
-  };
-
   useEffect(() => {
     initializeMap();
     loadOrders();
-    loadVehicles();
   }, []);
 
   return (
@@ -676,30 +657,14 @@ export const CourierMap = () => {
             )}
           </Card>
 
-          {/* Vehicle Selection - Below Orders */}
-          <Card className="absolute bottom-4 left-4 z-10 p-3 bg-background flex items-center gap-3">
-            <Truck className="h-5 w-5 text-primary" />
-            <Select value={selectedVehicleId} onValueChange={setSelectedVehicleId}>
-              <SelectTrigger className="w-48 bg-background">
-                <SelectValue placeholder="Select vehicle" />
-              </SelectTrigger>
-              <SelectContent className="bg-background z-50">
-                {vehicles.map(vehicle => (
-                  <SelectItem key={vehicle.id} value={vehicle.id}>
-                    {vehicle.name} ({vehicle.capacity_kg}kg)
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Card>
 
           {/* Route Segments Table - Bottom Right */}
           {routeMetrics && routeMetrics.segments && routeMetrics.segments.length > 0 && (
             <Card className="absolute bottom-4 right-4 z-10 bg-background max-h-[400px] flex flex-col w-[600px]">
-              <div className="p-3 border-b">
-                <div className="flex items-center justify-between mb-2">
+              <div className="p-3 border-b space-y-2">
+                <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 font-semibold text-primary text-sm">
-                    <Leaf className="h-4 w-4" />
+                    <Truck className="h-4 w-4" />
                     <span>Route Details</span>
                   </div>
                   <Badge variant="secondary" className="text-xs">{routeMetrics.deliveries_count} stops</Badge>
@@ -722,6 +687,12 @@ export const CourierMap = () => {
                     <p className="font-medium text-green-600">{routeMetrics.co2_kg.toFixed(1)} kg</p>
                   </div>
                 </div>
+                {routeMetrics.vehicle_selection_reason && (
+                  <div className="text-xs text-muted-foreground pt-2 border-t">
+                    <Leaf className="h-3 w-3 inline mr-1" />
+                    {routeMetrics.vehicle_selection_reason}
+                  </div>
+                )}
               </div>
               <ScrollArea className="flex-1">
                 <Table>
