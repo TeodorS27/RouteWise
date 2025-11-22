@@ -429,7 +429,7 @@ export const CourierMap = () => {
             </Button>
           </div>
           
-          <Card className="absolute top-4 right-4 z-10 p-3 max-w-sm w-full">
+          <Card className="absolute top-4 right-20 z-10 p-3 max-w-sm w-full">
             <div className="flex gap-2">
               <Input
                 type="text"
