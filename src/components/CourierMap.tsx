@@ -11,6 +11,7 @@ import { ChevronDown, Package, Leaf, Truck } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ljubljanaZones } from '@/data/ljubljanaZones';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 interface Order {
   orderId: string;
@@ -53,11 +54,26 @@ interface Vehicle {
   available: boolean;
 }
 
+interface RouteSegment {
+  segment_number: number;
+  from_address: string;
+  to_address: string;
+  distance_km: number;
+  time_minutes: number;
+  co2_kg: number;
+  cumulative_distance_km: number;
+  cumulative_time_minutes: number;
+}
+
 interface RouteMetrics {
   distance_km: number;
   co2_kg: number;
   vehicle: Vehicle;
   route_id: string;
+  segments: RouteSegment[];
+  total_time_minutes: number;
+  deliveries_count: number;
+  skipped_deliveries: number;
 }
 
 // Ljubljana district communities - will be fetched from OpenStreetMap
@@ -201,15 +217,23 @@ export const CourierMap = () => {
 
       if (error) throw error;
 
-      const { route, distance_km, co2_kg, vehicle, route_id } = data;
+      const { route, distance_km, co2_kg, vehicle, route_id, segments, total_time_minutes, deliveries_count, skipped_deliveries } = data;
 
       // Store metrics
       setRouteMetrics({
         distance_km,
         co2_kg,
         vehicle,
-        route_id
+        route_id,
+        segments: segments || [],
+        total_time_minutes: total_time_minutes || 0,
+        deliveries_count: deliveries_count || 0,
+        skipped_deliveries: skipped_deliveries || 0
       });
+      
+      if (skipped_deliveries > 0) {
+        toast.info(`Optimized route: ${deliveries_count} deliveries selected (${skipped_deliveries} outside time window)`);
+      }
 
       // Remove existing route layer if present
       if (map.current!.getSource('route')) {
@@ -242,7 +266,7 @@ export const CourierMap = () => {
         }
       });
 
-      toast.success(`Route: ${sortedStops.length} stops, ${distance_km.toFixed(2)}km, ${co2_kg.toFixed(2)}kg CO₂`);
+      toast.success(`Route optimized: ${deliveries_count} stops, ${distance_km.toFixed(2)}km, ${(total_time_minutes / 60).toFixed(1)}h, ${co2_kg.toFixed(2)}kg CO₂`);
     } catch (error) {
       console.error('Route calculation error:', error);
       toast.error('Failed to calculate route');
@@ -669,31 +693,72 @@ export const CourierMap = () => {
             </Select>
           </Card>
 
-          {/* CO₂ Metrics Display - Right side */}
-          {routeMetrics && (
-            <Card className="absolute top-4 right-4 z-10 p-4 bg-background space-y-2 w-64">
-              <div className="flex items-center gap-2 font-semibold text-primary">
-                <Leaf className="h-5 w-5" />
-                <span>Route Metrics</span>
+          {/* Route Segments Table - Right side */}
+          {routeMetrics && routeMetrics.segments && routeMetrics.segments.length > 0 && (
+            <Card className="absolute top-4 right-4 z-10 bg-background max-h-[calc(100vh-8rem)] flex flex-col w-[800px]">
+              <div className="p-4 border-b">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-2 font-semibold text-primary">
+                    <Leaf className="h-5 w-5" />
+                    <span>Optimized Route Details</span>
+                  </div>
+                  <Badge variant="secondary">{routeMetrics.deliveries_count} deliveries</Badge>
+                </div>
+                <div className="grid grid-cols-4 gap-4 text-sm">
+                  <div>
+                    <span className="text-muted-foreground">Vehicle:</span>
+                    <p className="font-medium">{routeMetrics.vehicle.name}</p>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Total Distance:</span>
+                    <p className="font-medium">{routeMetrics.distance_km.toFixed(2)} km</p>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Total Time:</span>
+                    <p className="font-medium">{(routeMetrics.total_time_minutes / 60).toFixed(1)} hours</p>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground">Total CO₂:</span>
+                    <p className="font-medium text-green-600">{routeMetrics.co2_kg.toFixed(2)} kg</p>
+                  </div>
+                </div>
               </div>
-              <div className="space-y-1 text-sm">
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Vehicle:</span>
-                  <span className="font-medium">{routeMetrics.vehicle.name}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Distance:</span>
-                  <span className="font-medium">{routeMetrics.distance_km.toFixed(2)} km</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">CO₂ Emissions:</span>
-                  <span className="font-medium text-green-600">{routeMetrics.co2_kg.toFixed(2)} kg</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Efficiency:</span>
-                  <span className="font-medium">{routeMetrics.vehicle.co2_per_km.toFixed(3)} kg/km</span>
-                </div>
-              </div>
+              <ScrollArea className="flex-1">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-12">#</TableHead>
+                      <TableHead>From</TableHead>
+                      <TableHead>To</TableHead>
+                      <TableHead className="text-right">Distance</TableHead>
+                      <TableHead className="text-right">Time</TableHead>
+                      <TableHead className="text-right">CO₂</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {routeMetrics.segments.map((segment) => (
+                      <TableRow key={segment.segment_number}>
+                        <TableCell className="font-medium">{segment.segment_number}</TableCell>
+                        <TableCell className="text-xs max-w-[200px] truncate" title={segment.from_address}>
+                          {segment.from_address}
+                        </TableCell>
+                        <TableCell className="text-xs max-w-[200px] truncate" title={segment.to_address}>
+                          {segment.to_address}
+                        </TableCell>
+                        <TableCell className="text-right text-sm">
+                          {segment.distance_km.toFixed(2)} km
+                        </TableCell>
+                        <TableCell className="text-right text-sm">
+                          {segment.time_minutes.toFixed(0)} min
+                        </TableCell>
+                        <TableCell className="text-right text-sm text-green-600">
+                          {segment.co2_kg.toFixed(2)} kg
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ScrollArea>
             </Card>
           )}
         </>
