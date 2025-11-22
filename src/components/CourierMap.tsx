@@ -2,17 +2,32 @@ import { useEffect, useRef, useState } from 'react';
 import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import * as turf from '@turf/turf';
-import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { toast } from 'sonner';
-import { Search } from 'lucide-react';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Badge } from '@/components/ui/badge';
+import { ChevronDown, Package } from 'lucide-react';
+
+interface Order {
+  orderId: string;
+  weight: number;
+  priority: string;
+  windowStart: string;
+  windowEnd: string;
+  street: string;
+  houseNumber: string;
+  postalCode: string;
+  city: string;
+  fullAddress: string;
+}
 
 interface CourierStop {
   id: string;
   coordinates: [number, number];
   type: 'stop' | 'destination';
   label: string;
+  orderId: string;
 }
 
 interface CourierPosition {
@@ -105,8 +120,10 @@ export const CourierMap = () => {
   const stopMarkers = useRef<mapboxgl.Marker[]>([]);
   
   const [isMapReady, setIsMapReady] = useState(false);
-  const [searchAddress, setSearchAddress] = useState('');
   const [stops, setStops] = useState<CourierStop[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [showOrderList, setShowOrderList] = useState(false);
+  const [addedOrderIds, setAddedOrderIds] = useState<Set<string>>(new Set());
 
   const updateStopMarkers = (sortedStops: (CourierStop & { distance: number })[]) => {
     // Remove all existing stop markers
@@ -351,22 +368,60 @@ export const CourierMap = () => {
     return el;
   };
 
-  const addStopFromAddress = async () => {
-    if (!searchAddress) {
-      toast.error('Please enter an address');
+  const loadOrders = async () => {
+    try {
+      const response = await fetch('/orders/orders_fixed.csv');
+      const csvText = await response.text();
+      
+      const lines = csvText.split('\n').slice(1); // Skip header
+      const parsedOrders: Order[] = [];
+      
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        
+        // Parse CSV line considering quoted fields
+        const matches = line.match(/(".*?"|[^,]+)(?=\s*,|\s*$)/g);
+        if (!matches || matches.length < 10) continue;
+        
+        const cleanValue = (val: string) => val.replace(/^"|"$/g, '').trim();
+        
+        parsedOrders.push({
+          orderId: cleanValue(matches[0]),
+          weight: parseFloat(cleanValue(matches[1])),
+          priority: cleanValue(matches[2]),
+          windowStart: cleanValue(matches[3]),
+          windowEnd: cleanValue(matches[4]),
+          street: cleanValue(matches[5]),
+          houseNumber: cleanValue(matches[6]),
+          postalCode: cleanValue(matches[7]),
+          city: cleanValue(matches[8]),
+          fullAddress: cleanValue(matches[9])
+        });
+      }
+      
+      setOrders(parsedOrders);
+      toast.success(`Loaded ${parsedOrders.length} orders`);
+    } catch (error) {
+      console.error('Failed to load orders:', error);
+      toast.error('Failed to load orders from CSV');
+    }
+  };
+
+  const addOrderToRoute = async (order: Order) => {
+    if (addedOrderIds.has(order.orderId)) {
+      toast.error('Order already added to route');
       return;
     }
 
     try {
       const response = await fetch(
-        `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(searchAddress)}.json?access_token=${MAPBOX_TOKEN}&country=SI&proximity=14.5058,46.0569`
+        `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(order.fullAddress)}.json?access_token=${MAPBOX_TOKEN}&country=SI&proximity=14.5058,46.0569`
       );
       
       const data = await response.json();
       
       if (data.features && data.features.length > 0) {
         const [lng, lat] = data.features[0].center;
-        const placeName = data.features[0].place_name;
         
         // Check which zone the address is in
         const point = turf.point([lng, lat]);
@@ -385,21 +440,29 @@ export const CourierMap = () => {
           id: Date.now().toString(),
           coordinates: [lng, lat],
           type: 'stop',
-          label: placeName
+          label: order.fullAddress,
+          orderId: order.orderId
         };
         
         setStops(prev => [...prev, newStop]);
+        setAddedOrderIds(prev => new Set(prev).add(order.orderId));
         
-        // Clear search input
-        setSearchAddress('');
-        
-        toast.success(foundZone ? `Stop added in ${foundZone} zone` : 'Stop added');
+        toast.success(foundZone ? `${order.orderId} added in ${foundZone} zone` : `${order.orderId} added to route`);
       } else {
-        toast.error('Address not found');
+        toast.error(`Address not found for ${order.orderId}`);
       }
     } catch (error) {
       console.error('Geocoding error:', error);
-      toast.error('Failed to add stop');
+      toast.error(`Failed to add ${order.orderId}`);
+    }
+  };
+
+  const getPriorityColor = (priority: string) => {
+    switch (priority.toLowerCase()) {
+      case 'express': return 'destructive';
+      case 'urgent': return 'default';
+      case 'standard': return 'secondary';
+      default: return 'outline';
     }
   };
 
@@ -411,6 +474,7 @@ export const CourierMap = () => {
 
   useEffect(() => {
     initializeMap();
+    loadOrders();
   }, []);
 
   return (
@@ -438,6 +502,7 @@ export const CourierMap = () => {
                 stopMarkers.current.forEach(marker => marker.remove());
                 stopMarkers.current = [];
                 setStops([]);
+                setAddedOrderIds(new Set());
                 
                 // Remove route layer
                 if (map.current?.getSource('route')) {
@@ -453,20 +518,64 @@ export const CourierMap = () => {
             </Button>
           </div>
           
-          <Card className="absolute top-4 right-20 z-10 p-3 max-w-sm w-full">
-            <div className="flex gap-2">
-              <Input
-                type="text"
-                placeholder="Add stop address..."
-                value={searchAddress}
-                onChange={(e) => setSearchAddress(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && addStopFromAddress()}
-                className="flex-1"
-              />
-              <Button onClick={addStopFromAddress} size="icon">
-                <Search className="h-4 w-4" />
-              </Button>
-            </div>
+          <Card className="absolute top-4 right-4 z-10 w-96 max-h-[80vh] flex flex-col">
+            <Button 
+              onClick={() => setShowOrderList(!showOrderList)}
+              variant="outline"
+              className="w-full justify-between"
+            >
+              <div className="flex items-center gap-2">
+                <Package className="h-4 w-4" />
+                <span>Orders ({orders.length})</span>
+              </div>
+              <ChevronDown className={`h-4 w-4 transition-transform ${showOrderList ? 'rotate-180' : ''}`} />
+            </Button>
+            
+            {showOrderList && (
+              <ScrollArea className="flex-1 max-h-[70vh]">
+                <div className="p-2 space-y-2">
+                  {orders.map(order => (
+                    <Card 
+                      key={order.orderId}
+                      className={`p-3 cursor-pointer transition-colors hover:bg-accent ${
+                        addedOrderIds.has(order.orderId) ? 'opacity-50 bg-muted' : ''
+                      }`}
+                      onClick={() => !addedOrderIds.has(order.orderId) && addOrderToRoute(order)}
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-semibold text-sm">{order.orderId}</span>
+                          <Badge variant={getPriorityColor(order.priority)}>
+                            {order.priority}
+                          </Badge>
+                        </div>
+                        
+                        <div className="text-xs space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground">Weight:</span>
+                            <span className="font-medium">{order.weight} kg</span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-muted-foreground">Window:</span>
+                            <span className="font-medium">{order.windowStart} - {order.windowEnd}</span>
+                          </div>
+                        </div>
+                        
+                        <div className="text-xs text-muted-foreground border-t pt-2 mt-2">
+                          {order.fullAddress}
+                        </div>
+                        
+                        {addedOrderIds.has(order.orderId) && (
+                          <div className="text-xs text-green-600 font-medium">
+                            ✓ Added to route
+                          </div>
+                        )}
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              </ScrollArea>
+            )}
           </Card>
         </>
       )}
