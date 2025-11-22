@@ -340,43 +340,52 @@ export const CourierMap = () => {
       fetchedZones.forEach((zone, index) => {
         if (zone.coordinates.length === 0 || zone.coordinates[0].length === 0) return;
         
+        // Use proper multi-polygon with NO simplification
+        // Preserve ALL coordinate points from OpenStreetMap
         map.current!.addSource(`zone-${zone.id}`, {
           type: 'geojson',
           data: {
             type: 'Feature',
-            properties: { name: zone.name },
+            properties: { 
+              name: zone.name,
+              id: zone.id
+            },
             geometry: {
               type: 'Polygon',
               coordinates: zone.coordinates
             }
-          }
+          },
+          // CRITICAL: Disable any automatic simplification
+          tolerance: 0,
+          buffer: 0,
+          lineMetrics: false
         });
 
         const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
 
-        // Zone fill
+        // Zone fill with distinct color
         map.current!.addLayer({
           id: `zone-fill-${zone.id}`,
           type: 'fill',
           source: `zone-${zone.id}`,
           paint: {
             'fill-color': zoneColor,
-            'fill-opacity': 0.25
+            'fill-opacity': 0.3
           }
         });
 
-        // Zone border
+        // Zone border - thicker and more visible
         map.current!.addLayer({
           id: `zone-border-${zone.id}`,
           type: 'line',
           source: `zone-${zone.id}`,
           paint: {
             'line-color': zoneColor,
-            'line-width': 2.5
+            'line-width': 3
           }
         });
 
-        // Add zone label
+        // Add zone label ONLY (not affecting shape)
         const center = turf.center(turf.polygon(zone.coordinates));
         new mapboxgl.Marker({ 
           element: createZoneLabel(zone.name, zoneColor),

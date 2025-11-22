@@ -35,12 +35,17 @@ serve(async (req) => {
   try {
     console.log('Fetching Ljubljana zone boundaries from OpenStreetMap...');
     
-    // Overpass API query for Ljubljana's četrtne skupnosti (admin_level=10)
+    // Overpass API query for Ljubljana area and its subdivisions
+    // Using relation search for Ljubljana city and its districts
     const overpassQuery = `
 [out:json][timeout:90];
-area["name"="Ljubljana"]["admin_level"="8"]->.ljubljana;
+// Get Ljubljana city area
+area["name"="Ljubljana"]["boundary"="administrative"]["admin_level"="8"]->.a;
+// Get all district relations within Ljubljana
 (
-  rel(area.ljubljana)["boundary"="administrative"]["admin_level"="10"];
+  relation(area.a)["boundary"="administrative"];
+  relation(area.a)["place"="suburb"];
+  relation(area.a)["name"~"Četrtna skupnost"];
 );
 out geom;
     `.trim();
@@ -61,10 +66,27 @@ out geom;
     }
 
     const data: OverpassResponse = await response.json();
-    console.log(`Found ${data.elements.length} zones`);
+    console.log(`Found ${data.elements.length} potential zones`);
 
     // Map zone names to our IDs
     const zoneNameMap: Record<string, string> = {
+      'Center': 'center',
+      'Bežigrad': 'bezigrad',
+      'Vič': 'vic',
+      'Moste': 'moste',
+      'Šiška': 'siska',
+      'Rožnik': 'roznik',
+      'Črnuče': 'crnuce',
+      'Polje': 'polje',
+      'Jarše': 'jarse',
+      'Posavje': 'posavje',
+      'Golovec': 'golovec',
+      'Rudnik': 'rudnik',
+      'Trnovo': 'trnovo',
+      'Sostro': 'sostro',
+      'Dravlje': 'dravlje',
+      'Šmarna gora': 'smarna-gora',
+      'Šentvid': 'sentvid',
       'Četrtna skupnost Center': 'center',
       'Četrtna skupnost Bežigrad': 'bezigrad',
       'Četrtna skupnost Vič': 'vic',
@@ -86,33 +108,49 @@ out geom;
 
     // Process zones
     const zones = data.elements
-      .filter(el => el.type === 'relation' && el.tags?.name)
+      .filter(el => {
+        const name = el.tags?.name || el.tags?.['name:sl'] || '';
+        return el.type === 'relation' && name && (
+          name.includes('Četrtna skupnost') || 
+          Object.keys(zoneNameMap).includes(name)
+        );
+      })
       .map(zone => {
         const name = zone.tags?.name || zone.tags?.['name:sl'] || '';
-        const id = zoneNameMap[name] || name.toLowerCase().replace(/\s+/g, '-');
+        const cleanName = name.replace('Četrtna skupnost ', '');
+        const id = zoneNameMap[name] || zoneNameMap[cleanName] || cleanName.toLowerCase().replace(/\s+/g, '-');
         
-        // Extract coordinates from geometry
+        // Extract coordinates from geometry - get ALL points without simplification
         let coordinates: number[][][] = [];
         
         if (zone.members) {
           const outerMembers = zone.members.filter(m => m.role === 'outer' && m.geometry);
           if (outerMembers.length > 0) {
+            // Include EVERY point from the geometry - no simplification
             coordinates = outerMembers.map(member => 
               (member.geometry || []).map(point => [point.lon, point.lat])
             );
           }
+        } else if (zone.geometry) {
+          // Direct geometry - include all points
+          coordinates = [zone.geometry.map(point => [point.lon, point.lat])];
         }
+        
+        const pointCount = coordinates.reduce((sum, ring) => sum + ring.length, 0);
+        console.log(`Zone ${name}: ${pointCount} points`);
         
         return {
           id,
-          name,
+          name: name,
           coordinates,
           osmId: zone.id,
+          pointCount,
         };
       })
       .filter(zone => zone.coordinates.length > 0);
 
     console.log(`Processed ${zones.length} zones with valid coordinates`);
+    zones.forEach(z => console.log(`  - ${z.name}: ${z.pointCount} points`));
 
     return new Response(
       JSON.stringify({ 
