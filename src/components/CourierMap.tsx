@@ -238,6 +238,30 @@ export const CourierMap = () => {
       setIsMapReady(true);
       toast.success('Map loaded! Add stops to create a route.');
       
+      // Add traffic layer
+      map.current!.addSource('mapbox-traffic', {
+        type: 'vector',
+        url: 'mapbox://mapbox.mapbox-traffic-v1'
+      });
+      
+      map.current!.addLayer({
+        id: 'traffic',
+        type: 'line',
+        source: 'mapbox-traffic',
+        'source-layer': 'traffic',
+        paint: {
+          'line-width': 3,
+          'line-color': [
+            'case',
+            ['==', ['get', 'congestion'], 'low'], '#10b981',      // green
+            ['==', ['get', 'congestion'], 'moderate'], '#f59e0b',  // orange
+            ['==', ['get', 'congestion'], 'heavy'], '#ef4444',     // red
+            ['==', ['get', 'congestion'], 'severe'], '#dc2626',    // dark red
+            '#9ca3af'  // gray for unknown
+          ]
+        }
+      });
+      
       // Add zone boundaries
       LJUBLJANA_ZONES.forEach(zone => {
         map.current!.addSource(`zone-${zone.id}`, {
