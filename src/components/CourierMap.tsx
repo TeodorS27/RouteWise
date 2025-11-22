@@ -376,18 +376,17 @@ export const CourierMap = () => {
     const el = document.createElement('div');
     el.className = 'zone-label';
     el.textContent = name;
-    el.style.padding = '6px 12px';
-    el.style.backgroundColor = color;
+    el.style.padding = '0';
+    el.style.backgroundColor = 'transparent';
     el.style.border = 'none';
-    el.style.borderRadius = '8px';
-    el.style.fontSize = '11px';
-    el.style.fontWeight = '700';
-    el.style.color = 'white';
+    el.style.borderRadius = '0';
+    el.style.fontSize = '13px';
+    el.style.fontWeight = '600';
+    el.style.color = color;
     el.style.pointerEvents = 'none';
     el.style.whiteSpace = 'nowrap';
-    el.style.textTransform = 'uppercase';
-    el.style.letterSpacing = '0.5px';
-    el.style.boxShadow = '0 2px 8px rgba(0,0,0,0.15)';
+    el.style.letterSpacing = '0.3px';
+    el.style.textShadow = '0 0 4px rgba(255,255,255,0.9), 0 0 8px rgba(255,255,255,0.7)';
     return el;
   };
 
