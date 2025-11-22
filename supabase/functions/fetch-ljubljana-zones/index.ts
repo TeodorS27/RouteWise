@@ -5,6 +5,24 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+// Helper function to ensure counter-clockwise winding order (GeoJSON standard for outer rings)
+function ensureCounterClockwise(ring: number[][]): number[][] {
+  if (ring.length < 3) return ring;
+  
+  // Calculate signed area using shoelace formula
+  let area = 0;
+  for (let i = 0; i < ring.length - 1; i++) {
+    area += (ring[i + 1][0] - ring[i][0]) * (ring[i + 1][1] + ring[i][1]);
+  }
+  
+  // If area is positive, ring is clockwise - reverse it
+  if (area > 0) {
+    return ring.reverse();
+  }
+  
+  return ring;
+}
+
 interface OverpassResponse {
   elements: Array<{
     type: string;
@@ -127,7 +145,6 @@ out geom;
           const outerMembers = zone.members.filter(m => m.role === 'outer' && m.geometry);
           if (outerMembers.length > 0) {
             // CRITICAL FIX: Concatenate ALL outer members into a SINGLE ring
-            // Previously, each member became a separate ring, causing only the first to render
             const allPoints: number[][] = [];
             outerMembers.forEach(member => {
               if (member.geometry) {
@@ -136,24 +153,32 @@ out geom;
                 });
               }
             });
+            
             // Close the polygon by ensuring first point = last point
             if (allPoints.length > 0 && 
                 (allPoints[0][0] !== allPoints[allPoints.length - 1][0] || 
                  allPoints[0][1] !== allPoints[allPoints.length - 1][1])) {
               allPoints.push([...allPoints[0]]);
             }
-            coordinates = [allPoints];
+            
+            // CRITICAL: Ensure counter-clockwise winding for GeoJSON (required for fill)
+            const ring = ensureCounterClockwise(allPoints);
+            coordinates = [ring];
           }
         } else if (zone.geometry) {
           // Direct geometry - include all points
           const points = zone.geometry.map(point => [point.lon, point.lat]);
+          
           // Close the polygon
           if (points.length > 0 && 
               (points[0][0] !== points[points.length - 1][0] || 
                points[0][1] !== points[points.length - 1][1])) {
             points.push([...points[0]]);
           }
-          coordinates = [points];
+          
+          // CRITICAL: Ensure counter-clockwise winding for GeoJSON (required for fill)
+          const ring = ensureCounterClockwise(points);
+          coordinates = [ring];
         }
         
         const pointCount = coordinates.reduce((sum, ring) => sum + ring.length, 0);
