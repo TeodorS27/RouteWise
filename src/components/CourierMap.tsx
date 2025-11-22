@@ -340,8 +340,10 @@ export const CourierMap = () => {
       fetchedZones.forEach((zone, index) => {
         if (zone.coordinates.length === 0 || zone.coordinates[0].length === 0) return;
         
-        // Use proper multi-polygon with NO simplification
-        // Preserve ALL coordinate points from OpenStreetMap
+        console.log(`Rendering zone ${zone.name} with ${zone.coordinates[0].length} points`);
+        
+        // Use proper multi-polygon with MAXIMUM precision
+        // Force Mapbox to use EVERY coordinate point
         map.current!.addSource(`zone-${zone.id}`, {
           type: 'geojson',
           data: {
@@ -355,10 +357,12 @@ export const CourierMap = () => {
               coordinates: zone.coordinates
             }
           },
-          // CRITICAL: Disable any automatic simplification
+          // CRITICAL: Maximum precision, zero simplification
           tolerance: 0,
           buffer: 0,
-          lineMetrics: false
+          lineMetrics: true,
+          maxzoom: 24, // Maximum zoom level for highest precision
+          generateId: true
         });
 
         const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
@@ -370,18 +374,24 @@ export const CourierMap = () => {
           source: `zone-${zone.id}`,
           paint: {
             'fill-color': zoneColor,
-            'fill-opacity': 0.3
+            'fill-opacity': 0.3,
+            'fill-antialias': false // Disable antialiasing for sharper edges
           }
         });
 
-        // Zone border - thicker and more visible
+        // Zone border - sharp, angular lines
         map.current!.addLayer({
           id: `zone-border-${zone.id}`,
           type: 'line',
           source: `zone-${zone.id}`,
+          layout: {
+            'line-join': 'miter', // Sharp corners, not rounded
+            'line-cap': 'butt'    // Square ends, not rounded
+          },
           paint: {
             'line-color': zoneColor,
-            'line-width': 3
+            'line-width': 3,
+            'line-opacity': 1
           }
         });
 
