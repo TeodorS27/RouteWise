@@ -10,6 +10,7 @@ import { ChevronDown, Package, Truck, TrendingUp, MapPin } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { RouteOrder } from '@/types/routePlan';
 
 interface Order {
@@ -99,6 +100,7 @@ export const CourierMap = () => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
+  const [selectedTimeWindow, setSelectedTimeWindow] = useState<string>('08:00-10:00');
 
   const loadOrders = async () => {
     try {
@@ -188,9 +190,29 @@ export const CourierMap = () => {
     }
 
     try {
-      toast.info(`Auto-optimizing all ${orders.length} orders with reverse-planning algorithm...`);
+      // Parse the selected time window
+      const [windowStartHour] = selectedTimeWindow.split('-')[0].split(':').map(Number);
+      const windowEndHour = windowStartHour + 2;
       
-      const deliveries = orders
+      // Filter orders by time window
+      const filteredOrders = orders.filter(order => {
+        if (!order.windowStart) return false;
+        
+        // Parse the order's windowStart time (format: HH:MM)
+        const [orderHour] = order.windowStart.split(':').map(Number);
+        
+        // Check if order falls within the selected time window
+        return orderHour >= windowStartHour && orderHour < windowEndHour;
+      });
+      
+      if (filteredOrders.length === 0) {
+        toast.error(`No orders found in time window ${selectedTimeWindow}`);
+        return;
+      }
+      
+      toast.info(`Auto-optimizing ${filteredOrders.length} orders in ${selectedTimeWindow} window...`);
+      
+      const deliveries = filteredOrders
         .filter(o => o.coordinates)
         .map(order => ({
           orderId: order.orderId,
@@ -520,6 +542,23 @@ export const CourierMap = () => {
               >
                 View Origin
               </Button>
+              <Select value={selectedTimeWindow} onValueChange={setSelectedTimeWindow}>
+                <SelectTrigger className="w-[140px] h-9">
+                  <SelectValue placeholder="Time Window" />
+                </SelectTrigger>
+                <SelectContent>
+                  {Array.from({ length: 12 }, (_, i) => {
+                    const startHour = 8 + i;
+                    const endHour = startHour + 2;
+                    const timeWindow = `${startHour.toString().padStart(2, '0')}:00-${endHour.toString().padStart(2, '0')}:00`;
+                    return (
+                      <SelectItem key={timeWindow} value={timeWindow}>
+                        {timeWindow}
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
               <Button 
                 onClick={autoOptimizeOrders}
                 variant="default"
