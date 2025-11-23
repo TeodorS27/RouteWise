@@ -103,20 +103,20 @@ const LJUBLJANA_ZONE_NAMES = [
   'Sostro', 'Dravlje', 'Šmarna gora', 'Šentvid'
 ];
 
-// Try to load zones from OSM data - NO FALLBACK, OSM data is required
+// Try to load zones from localStorage - supports both old and new formats
 const getZones = (): Zone[] => {
   try {
-    const osmZones = localStorage.getItem('ljubljanaZonesOSM');
-    if (osmZones) {
-      const parsed = JSON.parse(osmZones);
-      console.log('Using OpenStreetMap zone data');
-      console.log(`Loaded ${parsed.length} zones, first zone has ${parsed[0]?.coordinates[0]?.length} points`);
+    const zonesData = localStorage.getItem('ljubljanaZonesOSM');
+    if (zonesData) {
+      const parsed = JSON.parse(zonesData);
+      console.log('Using zone data from localStorage');
+      console.log(`Loaded ${parsed.length} zones`);
       return parsed;
     }
   } catch (error) {
-    console.error('Error loading OSM zones:', error);
+    console.error('Error loading zones from localStorage:', error);
   }
-  console.error('No OSM zone data found!');
+  console.log('No zone data in localStorage yet');
   return [];
 };
 
@@ -438,17 +438,19 @@ export const CourierMap = () => {
 
   const fetchLjubljanaZones = async () => {
     try {
-      // Load zone boundaries from OpenStreetMap if available, otherwise use local data
       const loadedZones = getZones();
-      setZones(loadedZones);
       
-      // Check if we're using OSM data
-      const usingOSM = localStorage.getItem('ljubljanaZonesOSM') !== null;
-      toast.success(`Loaded ${loadedZones.length} district boundaries ${usingOSM ? 'from OpenStreetMap' : '(approximate)'}`);
-      return loadedZones;
+      if (loadedZones.length > 0) {
+        setZones(loadedZones);
+        console.log(`Using ${loadedZones.length} zones from cache`);
+        return loadedZones;
+      }
+      
+      // No cached data, will wait for Index.tsx to fetch
+      console.log('Waiting for zone data to be fetched...');
+      return [];
     } catch (error) {
       console.error('Failed to load zones:', error);
-      toast.error('Failed to load zone boundaries');
       return [];
     }
   };
