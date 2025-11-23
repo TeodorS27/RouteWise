@@ -379,11 +379,26 @@ serve(async (req) => {
         throw deliveriesError;
       }
 
+      // Build visits array with sequence information
+      const visits = bestCandidate.route.map((pkg, idx) => ({
+        orderId: pkg.orderId,
+        address: pkg.address,
+        coordinates: pkg.coordinates,
+        weight_kg: pkg.weight_kg,
+        priority: pkg.priority,
+        window_start: pkg.window_start,
+        window_end: pkg.window_end,
+        zone_name: pkg.zone_name,
+        sequence: idx + 1,
+        service_duration_minutes: pkg.service_duration_minutes || 5
+      }));
+
       allRouteResults.push({
         route_id: routeData.id,
         vehicle: dbVehicle,
         vehicle_type: bestCandidate.vehicleConfig.type,
         polyline: route.geometry.coordinates,
+        visits: visits,
         distance_km: bestCandidate.metrics.totalKm,
         time_minutes: (bestCandidate.metrics.totalKm / AVERAGE_SPEED_KMH) * 60,
         co2_kg: totalCO2,
