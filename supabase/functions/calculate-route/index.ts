@@ -373,18 +373,36 @@ serve(async (req) => {
         const totalDistanceKm = cumulativeDistance;
         console.log(`  Total: ${totalDistanceKm.toFixed(2)}km, ${(cumulativeTime/60).toFixed(1)}min`);
         
-        // Get Mapbox route geometry
-        const coordinatesString = optimizedCoordinates.map((c: [number, number]) => `${c[0]},${c[1]}`).join(';');
-        const directionsUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordinatesString}?geometries=geojson&access_token=${MAPBOX_TOKEN}`;
+        // Get Mapbox route geometry - Mapbox has a limit of 25 coordinates per request
+        let route;
+        
+        if (optimizedCoordinates.length <= 25) {
+          // Use Mapbox for accurate routing with 25 or fewer waypoints
+          const coordinatesString = optimizedCoordinates.map((c: [number, number]) => `${c[0]},${c[1]}`).join(';');
+          const directionsUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordinatesString}?geometries=geojson&access_token=${MAPBOX_TOKEN}`;
 
-        const response = await fetch(directionsUrl);
-        const data = await response.json();
+          const response = await fetch(directionsUrl);
+          const data = await response.json();
 
-        if (!data.routes || data.routes.length === 0) {
-          throw new Error('No route found');
+          if (!data.routes || data.routes.length === 0) {
+            throw new Error('No route found from Mapbox');
+          }
+
+          route = data.routes[0];
+        } else {
+          // For routes with more than 25 waypoints, use simplified straight-line geometry
+          // This is necessary because Mapbox limits requests to 25 coordinates
+          console.log(`  Using simplified routing for ${optimizedCoordinates.length} waypoints (exceeds Mapbox limit of 25)`);
+          
+          route = {
+            geometry: {
+              type: 'LineString',
+              coordinates: optimizedCoordinates
+            },
+            distance: totalDistanceKm * 1000, // convert to meters
+            duration: cumulativeTime
+          };
         }
-
-        const route = data.routes[0];
         const totalCO2 = totalDistanceKm * selectedVehicle.co2_per_km;
         
         // Save to database
