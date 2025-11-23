@@ -206,7 +206,16 @@ export const CourierMap = () => {
         body: { deliveries }
       });
 
+      console.log('Auto-optimize response:', { data, error });
+
       if (error) throw error;
+
+      if (!data || !data.routes || !Array.isArray(data.routes)) {
+        console.error('Invalid response structure:', data);
+        throw new Error('Invalid response from auto-optimize function');
+      }
+
+      console.log(`Received ${data.routes.length} routes with ${data.summary?.total_deliveries || 0} deliveries`);
 
       setRouteMetrics(data);
 
