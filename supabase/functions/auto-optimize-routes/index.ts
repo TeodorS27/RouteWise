@@ -393,44 +393,43 @@ serve(async (req) => {
         [DEPOT_LOCATION.lng, DEPOT_LOCATION.lat]
       ];
       
-      // Get actual road routing from Mapbox
+      // Get actual road routing from Mapbox - ALWAYS prioritize Mapbox
       let totalDistance = 0;
       let totalTime = 0;
       let routePolyline = coordinates;
+      let usingMapbox = false;
       
-      if (coordinates.length <= 25) {
-        // Use Mapbox for accurate routing with 25 or fewer waypoints
-        const coordinatesString = coordinates.map(c => `${c[0]},${c[1]}`).join(';');
-        const directionsUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordinatesString}?geometries=geojson&access_token=${MAPBOX_TOKEN}`;
+      // ALWAYS attempt Mapbox routing first, regardless of waypoint count
+      const coordinatesString = coordinates.map(c => `${c[0]},${c[1]}`).join(';');
+      const directionsUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordinatesString}?geometries=geojson&access_token=${MAPBOX_TOKEN}`;
 
-        try {
-          const response = await fetch(directionsUrl);
-          const data = await response.json();
-
-          if (data.routes && data.routes.length > 0) {
-            const route = data.routes[0];
-            routePolyline = route.geometry.coordinates;
-            totalDistance = route.distance / 1000; // Convert meters to km
-            totalTime = (route.duration / 60) + (optimizedStops.length * DELIVERY_TIME_MINUTES); // Convert seconds to minutes, add delivery time
-          } else {
-            throw new Error('No route found from Mapbox');
-          }
-        } catch (error) {
-          console.error('Mapbox routing error, falling back to estimation:', error);
-          // Fallback to Haversine distance
-          for (let i = 0; i < coordinates.length - 1; i++) {
-            totalDistance += haversineDistance(
-              coordinates[i][1],
-              coordinates[i][0],
-              coordinates[i + 1][1],
-              coordinates[i + 1][0]
-            );
-          }
-          totalTime = (totalDistance / AVERAGE_SPEED_KMH) * 60 + (optimizedStops.length * DELIVERY_TIME_MINUTES);
+      try {
+        console.log(`  Requesting Mapbox routing for ${coordinates.length} waypoints...`);
+        const response = await fetch(directionsUrl);
+        
+        if (!response.ok) {
+          throw new Error(`Mapbox API error: ${response.status} ${response.statusText}`);
         }
-      } else {
-        // For routes with more than 25 waypoints, use simplified estimation
-        console.log(`  Using simplified routing for ${coordinates.length} waypoints (exceeds Mapbox limit of 25)`);
+        
+        const data = await response.json();
+
+        if (data.routes && data.routes.length > 0) {
+          const route = data.routes[0];
+          routePolyline = route.geometry.coordinates;
+          totalDistance = route.distance / 1000; // Convert meters to km
+          totalTime = (route.duration / 60) + (optimizedStops.length * DELIVERY_TIME_MINUTES); // Convert seconds to minutes, add delivery time
+          usingMapbox = true;
+          console.log(`  ✓ Mapbox routing successful: ${totalDistance.toFixed(2)}km, ${totalTime.toFixed(0)} min`);
+        } else if (data.message) {
+          throw new Error(`Mapbox error: ${data.message}`);
+        } else {
+          throw new Error('No route found from Mapbox');
+        }
+      } catch (error) {
+        console.error(`  ✗ Mapbox routing failed: ${error instanceof Error ? error.message : 'Unknown error'}`);
+        console.error('  Falling back to Haversine estimation (distances will be less accurate)');
+        
+        // Fallback to Haversine distance only if Mapbox completely fails
         for (let i = 0; i < coordinates.length - 1; i++) {
           totalDistance += haversineDistance(
             coordinates[i][1],
@@ -440,6 +439,7 @@ serve(async (req) => {
           );
         }
         totalTime = (totalDistance / AVERAGE_SPEED_KMH) * 60 + (optimizedStops.length * DELIVERY_TIME_MINUTES);
+        console.log(`  Estimated: ${totalDistance.toFixed(2)}km, ${totalTime.toFixed(0)} min (Haversine × 1.3)`);
       }
       
       const totalCO2 = totalDistance * currentVehicle.co2_per_km;
