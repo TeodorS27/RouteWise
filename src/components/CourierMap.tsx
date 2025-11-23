@@ -448,13 +448,27 @@ export const CourierMap = () => {
 
   const fetchLjubljanaZones = async () => {
     try {
-      // Load zone boundaries from OpenStreetMap if available, otherwise use local data
+      // Fetch zones from edge function to get real OpenStreetMap data
+      const { data, error } = await supabase.functions.invoke('fetch-ljubljana-zones');
+      
+      if (error) throw error;
+      
+      if (data.success && data.zones) {
+        const zones = data.zones.map((zone: any) => ({
+          id: zone.id,
+          name: zone.name,
+          coordinates: zone.coordinates
+        }));
+        
+        setZones(zones);
+        toast.success(`Loaded ${zones.length} district boundaries from OpenStreetMap`);
+        return zones;
+      }
+      
+      // Fallback to local data
       const loadedZones = getZones();
       setZones(loadedZones);
-      
-      // Check if we're using OSM data
-      const usingOSM = localStorage.getItem('ljubljanaZonesOSM') !== null;
-      toast.success(`Loaded ${loadedZones.length} district boundaries ${usingOSM ? 'from OpenStreetMap' : '(approximate)'}`);
+      toast.success(`Loaded ${loadedZones.length} district boundaries (approximate)`);
       return loadedZones;
     } catch (error) {
       console.error('Failed to load zones:', error);
