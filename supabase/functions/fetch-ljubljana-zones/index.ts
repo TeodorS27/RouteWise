@@ -86,7 +86,7 @@ out geom;
     const data: OverpassResponse = await response.json();
     console.log(`Found ${data.elements.length} potential zones`);
 
-    // Map zone names to our IDs - ALL 17 districts
+    // Map zone names to our IDs
     const zoneNameMap: Record<string, string> = {
       'Center': 'center',
       'Bežigrad': 'bezigrad',
@@ -124,7 +124,7 @@ out geom;
       'Četrtna skupnost Šentvid': 'sentvid',
     };
 
-    // Process zones - CRITICAL: Handle disconnected parts separately
+    // Process zones
     const zones = data.elements
       .filter(el => {
         const name = el.tags?.name || el.tags?.['name:sl'] || '';
@@ -133,40 +133,40 @@ out geom;
           Object.keys(zoneNameMap).includes(name)
         );
       })
-      .flatMap(zone => {
+      .map(zone => {
         const name = zone.tags?.name || zone.tags?.['name:sl'] || '';
         const cleanName = name.replace('Četrtna skupnost ', '');
         const id = zoneNameMap[name] || zoneNameMap[cleanName] || cleanName.toLowerCase().replace(/\s+/g, '-');
         
-        // Extract coordinates - CRITICAL: Each outer member is a SEPARATE polygon part
-        const polygonParts: number[][][][] = [];
+        // Extract coordinates from geometry - get ALL points without simplification
+        let coordinates: number[][][] = [];
         
         if (zone.members) {
           const outerMembers = zone.members.filter(m => m.role === 'outer' && m.geometry);
-          
-          // CRITICAL FIX: Each outer member is a SEPARATE polygon, NOT concatenated together
-          outerMembers.forEach((member, memberIndex) => {
-            if (member.geometry) {
-              const points: number[][] = member.geometry.map(point => [point.lon, point.lat]);
-              
-              // Close the polygon
-              if (points.length > 0 && 
-                  (points[0][0] !== points[points.length - 1][0] || 
-                   points[0][1] !== points[points.length - 1][1])) {
-                points.push([...points[0]]);
+          if (outerMembers.length > 0) {
+            // CRITICAL FIX: Concatenate ALL outer members into a SINGLE ring
+            const allPoints: number[][] = [];
+            outerMembers.forEach(member => {
+              if (member.geometry) {
+                member.geometry.forEach(point => {
+                  allPoints.push([point.lon, point.lat]);
+                });
               }
-              
-              // Ensure counter-clockwise winding
-              const ring = ensureCounterClockwise(points);
-              
-              // Each disconnected part becomes its own polygon
-              polygonParts.push([ring]);
-              
-              console.log(`Zone ${name} part ${memberIndex + 1}: ${ring.length} points`);
+            });
+            
+            // Close the polygon by ensuring first point = last point
+            if (allPoints.length > 0 && 
+                (allPoints[0][0] !== allPoints[allPoints.length - 1][0] || 
+                 allPoints[0][1] !== allPoints[allPoints.length - 1][1])) {
+              allPoints.push([...allPoints[0]]);
             }
-          });
+            
+            // CRITICAL: Ensure counter-clockwise winding for GeoJSON (required for fill)
+            const ring = ensureCounterClockwise(allPoints);
+            coordinates = [ring];
+          }
         } else if (zone.geometry) {
-          // Direct geometry - single polygon
+          // Direct geometry - include all points
           const points = zone.geometry.map(point => [point.lon, point.lat]);
           
           // Close the polygon
@@ -176,40 +176,26 @@ out geom;
             points.push([...points[0]]);
           }
           
-          // Ensure counter-clockwise winding
+          // CRITICAL: Ensure counter-clockwise winding for GeoJSON (required for fill)
           const ring = ensureCounterClockwise(points);
-          polygonParts.push([ring]);
+          coordinates = [ring];
         }
         
-        // Return a separate zone entry for EACH disconnected part
-        return polygonParts.map((coordinates, partIndex) => {
-          const pointCount = coordinates.reduce((sum, ring) => sum + ring.length, 0);
-          const uniqueId = polygonParts.length > 1 ? `${id}-part${partIndex + 1}` : id;
-          const displayName = polygonParts.length > 1 ? `${name} (${partIndex + 1})` : name;
-          
-          return {
-            id: uniqueId,
-            name: displayName,
-            baseId: id,  // Original zone ID for grouping
-            baseName: name,  // Original zone name
-            coordinates,
-            osmId: zone.id,
-            pointCount,
-            partIndex: partIndex + 1,
-            totalParts: polygonParts.length
-          };
-        });
+        const pointCount = coordinates.reduce((sum, ring) => sum + ring.length, 0);
+        console.log(`Zone ${name}: ${pointCount} points`);
+        
+        return {
+          id,
+          name: name,
+          coordinates,
+          osmId: zone.id,
+          pointCount,
+        };
       })
       .filter(zone => zone.coordinates.length > 0);
 
-    console.log(`Processed ${zones.length} zone parts from ${new Set(zones.map(z => z.baseName)).size} zones`);
-    zones.forEach(z => {
-      if (z.totalParts > 1) {
-        console.log(`  - ${z.name}: ${z.pointCount} points`);
-      } else {
-        console.log(`  - ${z.name}: ${z.pointCount} points`);
-      }
-    });
+    console.log(`Processed ${zones.length} zones with valid coordinates`);
+    zones.forEach(z => console.log(`  - ${z.name}: ${z.pointCount} points`));
 
     return new Response(
       JSON.stringify({ 
