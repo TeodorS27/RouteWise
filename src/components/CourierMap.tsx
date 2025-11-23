@@ -436,11 +436,12 @@ export const CourierMap = () => {
   }, []);
 
   return (
-    <div className="h-screen w-full flex bg-background">
+    <div className="h-screen w-full bg-background">
       {isMapReady && (
-        <>
+        <ResizablePanelGroup direction="horizontal" className="h-full">
           {/* Left Sidebar with Orders and Route Plan */}
-          <div className="w-[480px] h-full flex flex-col border-r bg-background">
+          <ResizablePanel defaultSize={30} minSize={20} maxSize={50}>
+            <div className="h-full flex flex-col border-r bg-background">
             {/* Action Buttons */}
             <div className="p-4 border-b flex flex-wrap gap-2">
               <Button 
@@ -768,12 +769,17 @@ export const CourierMap = () => {
                 </div>
               </ResizablePanel>
             </ResizablePanelGroup>
-          </div>
-        </>
-      )}
+            </div>
+          </ResizablePanel>
 
-      {/* Map Container */}
-      <div ref={mapContainer} className="flex-1 h-full" />
+          <ResizableHandle withHandle />
+
+          {/* Map Container */}
+          <ResizablePanel defaultSize={70}>
+            <div ref={mapContainer} className="w-full h-full" />
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      )}
       
       <style>{`
         .mapboxgl-ctrl-bottom-left,
