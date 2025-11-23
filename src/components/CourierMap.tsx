@@ -104,20 +104,9 @@ const LJUBLJANA_ZONE_NAMES = [
   'Sostro', 'Dravlje', 'Šmarna gora', 'Šentvid'
 ];
 
-// Try to load zones from OSM data first, fall back to local data
+// ALWAYS use local data - OSM data causes geometry issues
 const getZones = (): Zone[] => {
-  try {
-    const osmZones = localStorage.getItem('ljubljanaZonesOSM');
-    if (osmZones) {
-      const parsed = JSON.parse(osmZones);
-      console.log('Using OpenStreetMap zone data');
-      // KEEP ALL GEOMETRY - DO NOT SIMPLIFY
-      return parsed;
-    }
-  } catch (error) {
-    console.error('Error loading OSM zones:', error);
-  }
-  console.log('Using local approximate zone data');
+  console.log('Using local zone data (OSM disabled due to geometry issues)');
   return ljubljanaZones;
 };
 
@@ -342,125 +331,60 @@ export const CourierMap = () => {
       fetchedZones.forEach((zone, index) => {
         if (!zone.coordinates || zone.coordinates.length === 0) return;
         
-        const geomType = zone.geometryType || 'Polygon';
         const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
+        console.log(`Rendering zone ${zone.name}`);
         
-        // CRITICAL: Render each polygon part SEPARATELY
-        if (geomType === 'MultiPolygon') {
-          const multiCoords = zone.coordinates as number[][][][];
-          console.log(`Rendering zone ${zone.name} as MultiPolygon with ${multiCoords.length} parts`);
-          
-          // Each polygon part gets its own source and layer
-          multiCoords.forEach((polyCoords, partIndex) => {
-            const sourceId = `zone-${zone.id}-part-${partIndex}`;
-            
-            map.current!.addSource(sourceId, {
-              type: 'geojson',
-              data: {
-                type: 'Feature',
-                properties: { name: zone.name, id: zone.id, part: partIndex },
-                geometry: {
-                  type: 'Polygon',
-                  coordinates: polyCoords
-                }
-              },
-              tolerance: 0,
-              buffer: 0,
-              maxzoom: 24
-            });
-            
-            // Fill each part
-            map.current!.addLayer({
-              id: `zone-fill-${zone.id}-part-${partIndex}`,
-              type: 'fill',
-              source: sourceId,
-              paint: {
-                'fill-color': zoneColor,
-                'fill-opacity': 0.3
-              }
-            });
-            
-            // Border for each part
-            map.current!.addLayer({
-              id: `zone-border-${zone.id}-part-${partIndex}`,
-              type: 'line',
-              source: sourceId,
-              layout: {
-                'line-join': 'miter',
-                'line-cap': 'butt'
-              },
-              paint: {
-                'line-color': zoneColor,
-                'line-width': 3,
-                'line-opacity': 1
-              }
-            });
-          });
-          
-          // Label at center of first part
-          const center = turf.center(turf.polygon(multiCoords[0]));
-          new mapboxgl.Marker({ 
-            element: createZoneLabel(zone.name, zoneColor),
-            anchor: 'center'
-          })
-            .setLngLat(center.geometry.coordinates as [number, number])
-            .addTo(map.current!);
-            
-        } else {
-          // Single Polygon - render normally
-          console.log(`Rendering zone ${zone.name} as Polygon`);
-          
-          map.current!.addSource(`zone-${zone.id}`, {
-            type: 'geojson',
-            data: {
-              type: 'Feature',
-              properties: { name: zone.name, id: zone.id },
-              geometry: {
-                type: 'Polygon',
-                coordinates: zone.coordinates as number[][][]
-              }
-            },
-            tolerance: 0,
-            buffer: 0,
-            maxzoom: 24
-          });
-          
-          // Fill
-          map.current!.addLayer({
-            id: `zone-fill-${zone.id}`,
-            type: 'fill',
-            source: `zone-${zone.id}`,
-            paint: {
-              'fill-color': zoneColor,
-              'fill-opacity': 0.3
+        // All local zones are simple Polygons - render directly
+        map.current!.addSource(`zone-${zone.id}`, {
+          type: 'geojson',
+          data: {
+            type: 'Feature',
+            properties: { name: zone.name, id: zone.id },
+            geometry: {
+              type: 'Polygon',
+              coordinates: zone.coordinates as number[][][]
             }
-          });
-          
-          // Border
-          map.current!.addLayer({
-            id: `zone-border-${zone.id}`,
-            type: 'line',
-            source: `zone-${zone.id}`,
-            layout: {
-              'line-join': 'miter',
-              'line-cap': 'butt'
-            },
-            paint: {
-              'line-color': zoneColor,
-              'line-width': 3,
-              'line-opacity': 1
-            }
-          });
-          
-          // Label
-          const center = turf.center(turf.polygon(zone.coordinates as number[][][]));
-          new mapboxgl.Marker({ 
-            element: createZoneLabel(zone.name, zoneColor),
-            anchor: 'center'
-          })
-            .setLngLat(center.geometry.coordinates as [number, number])
-            .addTo(map.current!);
-        }
+          },
+          tolerance: 0,
+          buffer: 0,
+          maxzoom: 24
+        });
+        
+        // Fill
+        map.current!.addLayer({
+          id: `zone-fill-${zone.id}`,
+          type: 'fill',
+          source: `zone-${zone.id}`,
+          paint: {
+            'fill-color': zoneColor,
+            'fill-opacity': 0.3
+          }
+        });
+        
+        // Border
+        map.current!.addLayer({
+          id: `zone-border-${zone.id}`,
+          type: 'line',
+          source: `zone-${zone.id}`,
+          layout: {
+            'line-join': 'miter',
+            'line-cap': 'butt'
+          },
+          paint: {
+            'line-color': zoneColor,
+            'line-width': 3,
+            'line-opacity': 1
+          }
+        });
+        
+        // Label
+        const center = turf.center(turf.polygon(zone.coordinates as number[][][]));
+        new mapboxgl.Marker({ 
+          element: createZoneLabel(zone.name, zoneColor),
+          anchor: 'center'
+        })
+          .setLngLat(center.geometry.coordinates as [number, number])
+          .addTo(map.current!);
       });
       
       // Add origin marker
