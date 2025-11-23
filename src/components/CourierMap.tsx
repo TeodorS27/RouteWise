@@ -6,10 +6,11 @@ import { Card } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { ChevronDown, Package, Truck, TrendingUp, MapPin } from 'lucide-react';
+import { ChevronDown, Package, Truck, TrendingUp, MapPin, X, ArrowUpDown } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 interface Order {
   orderId: string;
@@ -96,8 +97,10 @@ export const CourierMap = () => {
   
   const [isMapReady, setIsMapReady] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [sortedOrders, setSortedOrders] = useState<Order[]>([]);
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
+  const [sortCriteria, setSortCriteria] = useState<string[]>([]);
 
   const loadOrders = async () => {
     try {
@@ -153,6 +156,7 @@ export const CourierMap = () => {
       }
       
       setOrders(parsedOrders);
+      setSortedOrders(parsedOrders);
       toast.success(`Loaded ${parsedOrders.length} orders with coordinates`);
     } catch (error) {
       console.error('Failed to load orders:', error);
@@ -173,11 +177,62 @@ export const CourierMap = () => {
   };
 
   const toggleSelectAll = () => {
-    if (selectedOrderIds.size === orders.length) {
+    if (selectedOrderIds.size === sortedOrders.length) {
       setSelectedOrderIds(new Set());
     } else {
-      setSelectedOrderIds(new Set(orders.map(o => o.orderId)));
+      setSelectedOrderIds(new Set(sortedOrders.map(o => o.orderId)));
     }
+  };
+
+  const addSortCriterion = (criterion: string) => {
+    if (!sortCriteria.includes(criterion)) {
+      const newCriteria = [...sortCriteria, criterion];
+      setSortCriteria(newCriteria);
+      applySorting(newCriteria);
+    }
+  };
+
+  const removeSortCriterion = (criterion: string) => {
+    const newCriteria = sortCriteria.filter(c => c !== criterion);
+    setSortCriteria(newCriteria);
+    applySorting(newCriteria);
+  };
+
+  const applySorting = (criteria: string[]) => {
+    if (criteria.length === 0) {
+      setSortedOrders([...orders]);
+      return;
+    }
+
+    const sorted = [...orders].sort((a, b) => {
+      for (const criterion of criteria) {
+        let comparison = 0;
+        
+        switch (criterion) {
+          case 'windowStart':
+            comparison = a.windowStart.localeCompare(b.windowStart);
+            break;
+          case 'windowEnd':
+            comparison = a.windowEnd.localeCompare(b.windowEnd);
+            break;
+          case 'priority':
+            const priorityOrder: Record<string, number> = { express: 1, urgent: 2, standard: 3 };
+            comparison = (priorityOrder[a.priority.toLowerCase()] || 999) - (priorityOrder[b.priority.toLowerCase()] || 999);
+            break;
+          case 'weight':
+            comparison = b.weight - a.weight;
+            break;
+          case 'orderId':
+            comparison = a.orderId.localeCompare(b.orderId);
+            break;
+        }
+        
+        if (comparison !== 0) return comparison;
+      }
+      return 0;
+    });
+    
+    setSortedOrders(sorted);
   };
 
   const optimizeSelectedOrders = async () => {
@@ -186,7 +241,7 @@ export const CourierMap = () => {
       return;
     }
 
-    const selectedOrders = orders.filter(o => selectedOrderIds.has(o.orderId) && o.coordinates);
+    const selectedOrders = sortedOrders.filter(o => selectedOrderIds.has(o.orderId) && o.coordinates);
     if (selectedOrders.length === 0) {
       toast.error('No selected orders with valid coordinates');
       return;
@@ -418,7 +473,7 @@ export const CourierMap = () => {
                 variant="outline"
                 size="sm"
               >
-                {selectedOrderIds.size === orders.length ? 'Deselect All' : 'Select All'}
+                {selectedOrderIds.size === sortedOrders.length ? 'Deselect All' : 'Select All'}
               </Button>
               <Button 
                 onClick={() => {
@@ -447,19 +502,70 @@ export const CourierMap = () => {
               {/* Orders Panel */}
               <ResizablePanel defaultSize={50} minSize={20}>
                 <div className="h-full flex flex-col">
-                  <div className="p-3 border-b bg-muted/30">
+                  <div className="p-3 border-b bg-muted/30 space-y-3">
                     <div className="flex items-center gap-2">
                       <Package className="h-4 w-4" />
-                      <span className="font-semibold">Orders ({orders.length})</span>
+                      <span className="font-semibold">Orders ({sortedOrders.length})</span>
                       {selectedOrderIds.size > 0 && (
                         <Badge variant="secondary">{selectedOrderIds.size} selected</Badge>
+                      )}
+                    </div>
+
+                    {/* Sort Criteria Selector */}
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <ArrowUpDown className="h-3 w-3 text-muted-foreground" />
+                        <span className="text-xs font-medium text-muted-foreground">Sort By</span>
+                      </div>
+                      
+                      <Select onValueChange={addSortCriterion}>
+                        <SelectTrigger className="h-8 text-xs">
+                          <SelectValue placeholder="Add sorting criteria" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="windowStart" disabled={sortCriteria.includes('windowStart')}>
+                            Window Start
+                          </SelectItem>
+                          <SelectItem value="windowEnd" disabled={sortCriteria.includes('windowEnd')}>
+                            Window End
+                          </SelectItem>
+                          <SelectItem value="priority" disabled={sortCriteria.includes('priority')}>
+                            Priority (Urgency)
+                          </SelectItem>
+                          <SelectItem value="weight" disabled={sortCriteria.includes('weight')}>
+                            Weight
+                          </SelectItem>
+                          <SelectItem value="orderId" disabled={sortCriteria.includes('orderId')}>
+                            Order ID
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+
+                      {/* Active Sort Criteria */}
+                      {sortCriteria.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {sortCriteria.map((criterion, index) => (
+                            <Badge key={criterion} variant="secondary" className="text-xs flex items-center gap-1">
+                              <span className="text-muted-foreground">{index + 1}.</span>
+                              {criterion === 'windowStart' && 'Window Start'}
+                              {criterion === 'windowEnd' && 'Window End'}
+                              {criterion === 'priority' && 'Priority'}
+                              {criterion === 'weight' && 'Weight'}
+                              {criterion === 'orderId' && 'Order ID'}
+                              <X 
+                                className="h-3 w-3 cursor-pointer hover:text-destructive" 
+                                onClick={() => removeSortCriterion(criterion)}
+                              />
+                            </Badge>
+                          ))}
+                        </div>
                       )}
                     </div>
                   </div>
                   
                   <ScrollArea className="flex-1">
                     <div className="p-3 space-y-2">
-                      {orders.map(order => (
+                      {sortedOrders.map(order => (
                         <Card 
                           key={order.orderId}
                           className={`p-3 cursor-pointer transition-colors ${
