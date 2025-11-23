@@ -146,7 +146,8 @@ function buildRouteBackwards(
   availablePackages: OrderInput[],
   currentTime: number,
   vehicleCapacity: number,
-  vehicleType?: string
+  vehicleType?: string,
+  maxTimeMinutes: number = 120
 ): OrderInput[] {
   const route: OrderInput[] = [finalDestination];
   let routeWeight = finalDestination.weight_kg;
@@ -158,10 +159,17 @@ function buildRouteBackwards(
     finalDestination.coordinates[0]
   );
   
-  const finalTravelMinutes = (finalDistance / AVERAGE_SPEED_KMH) * 60;
+  // Estimate time for final destination trip (round trip + delivery)
+  const finalTravelMinutes = (finalDistance / AVERAGE_SPEED_KMH) * 60 * 2; // Round trip
   const finalDeadline = timeToMinutes(finalDestination.window_end) - SAFETY_BUFFER_MINUTES;
   const latestDepartureTime = finalDeadline - finalTravelMinutes - DELIVERY_TIME_MINUTES;
-  const availableTime = latestDepartureTime - currentTime;
+  const availableTime = Math.min(latestDepartureTime - currentTime, maxTimeMinutes - finalTravelMinutes - DELIVERY_TIME_MINUTES);
+  
+  // Don't add more stops if we're already close to time limit
+  if (availableTime < 20) {
+    console.log(`  Limited time available (${availableTime.toFixed(0)} min), route has only final destination`);
+    return route;
+  }
   
   const candidates = availablePackages.map(pkg => {
     if (routeWeight + pkg.weight_kg > vehicleCapacity) {
@@ -211,7 +219,11 @@ function buildRouteBackwards(
     .sort((a, b) => b.efficiency - a.efficiency);
   
   let usedTime = 0;
+  const maxStops = Math.floor(maxTimeMinutes / (DELIVERY_TIME_MINUTES + 10)); // Rough estimate: 10 min travel + 5 min delivery per stop
+  
   for (const candidate of sorted) {
+    if (route.length >= maxStops) break; // Limit number of stops
+    
     const timeCost = candidate.timeCost || 0;
     if (usedTime + timeCost <= availableTime && 
         routeWeight + candidate.package.weight_kg <= vehicleCapacity) {
@@ -220,6 +232,8 @@ function buildRouteBackwards(
       usedTime += timeCost;
     }
   }
+  
+  console.log(`  Added ${route.length - 1} intermediate stops (estimated time: ${(usedTime + finalTravelMinutes).toFixed(0)} min)`);
   
   return route;
 }
@@ -345,7 +359,7 @@ serve(async (req) => {
         }
       }
       
-      const routeStops = buildRouteBackwards(finalDestination, availablePackages, windowStartMinutes, currentVehicle.capacity_kg, currentVehicle.type);
+      const routeStops = buildRouteBackwards(finalDestination, availablePackages, windowStartMinutes, currentVehicle.capacity_kg, currentVehicle.type, windowDurationMinutes);
       
       console.log(`  Built route with ${routeStops.length} stops`);
       
