@@ -442,7 +442,7 @@ serve(async (req) => {
         console.log(`  Estimated: ${totalDistance.toFixed(2)}km, ${totalTime.toFixed(0)} min (Haversine × 1.3)`);
       }
       
-      const totalCO2 = totalDistance * currentVehicle.co2_per_km;
+      const totalCO2 = totalDistance * (currentVehicle.co2_per_km / 1000);
       
       // Calculate detailed segments
       const segments: any[] = [];
@@ -482,7 +482,7 @@ serve(async (req) => {
           time_minutes: segmentTime,
           cumulative_distance_km: cumulativeDistance,
           cumulative_time_minutes: cumulativeTime,
-          co2_kg: segmentDistance * currentVehicle.co2_per_km
+          co2_kg: segmentDistance * (currentVehicle.co2_per_km / 1000)
         });
       }
       
