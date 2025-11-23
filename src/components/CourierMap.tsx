@@ -789,14 +789,16 @@ export const CourierMap = () => {
                                        {route.visits && Array.isArray(route.visits) ? route.visits.map((visit: any, idx: number) => (
                                          <div 
                                            key={idx}
-                                           className="flex items-center justify-between p-2 hover:bg-muted/50 rounded text-xs"
+                                           className="flex items-start justify-between p-2 hover:bg-muted/50 rounded text-xs gap-2"
                                          >
-                                           <div className="flex items-center gap-2 flex-1 min-w-0">
-                                             <span className="font-medium text-muted-foreground shrink-0">#{visit.sequence}</span>
-                                             <span className="font-medium truncate">{visit.orderId}</span>
-                                             <span className="text-muted-foreground truncate">{visit.address.split(',')[0]}</span>
+                                           <div className="flex flex-col gap-1 flex-1 min-w-0">
+                                             <div className="flex items-center gap-2">
+                                               <span className="font-medium text-muted-foreground shrink-0">#{visit.sequence}</span>
+                                               <span className="font-medium">{visit.orderId}</span>
+                                             </div>
+                                             <span className="text-muted-foreground break-words">{visit.address}</span>
                                            </div>
-                                           <div className="flex items-center gap-2 shrink-0">
+                                           <div className="flex flex-col items-end gap-1 shrink-0">
                                              <Badge variant={visit.priority === 'express' ? 'destructive' : 'secondary'} className="text-xs">
                                                {visit.priority}
                                              </Badge>
@@ -811,27 +813,30 @@ export const CourierMap = () => {
                                  {/* Route Segments */}
                                  <div className="space-y-2">
                                    <div className="text-xs font-medium text-muted-foreground">Route Segments</div>
-                                   <div className="max-h-[150px] overflow-y-auto border rounded-md">
+                                   <div className="max-h-[150px] overflow-auto border rounded-md">
                                      <Table>
                                        <TableHeader className="sticky top-0 bg-background z-10">
                                          <TableRow>
-                                           <TableHead className="text-xs h-6 py-1">#</TableHead>
-                                           <TableHead className="text-xs h-6 py-1">From → To</TableHead>
-                                           <TableHead className="text-xs h-6 py-1">Dist</TableHead>
-                                           <TableHead className="text-xs h-6 py-1">Time</TableHead>
-                                           <TableHead className="text-xs h-6 py-1">CO₂</TableHead>
+                                           <TableHead className="text-xs h-6 py-1 w-8">#</TableHead>
+                                           <TableHead className="text-xs h-6 py-1 min-w-[120px]">From → To</TableHead>
+                                           <TableHead className="text-xs h-6 py-1 w-16">Dist</TableHead>
+                                           <TableHead className="text-xs h-6 py-1 w-16">Time</TableHead>
+                                           <TableHead className="text-xs h-6 py-1 w-16">CO₂</TableHead>
                                          </TableRow>
                                        </TableHeader>
                                        <TableBody>
                                          {route.segments && Array.isArray(route.segments) ? route.segments.map((seg) => (
                                            <TableRow key={seg.segment_number}>
                                              <TableCell className="text-xs py-1 font-medium">{seg.segment_number}</TableCell>
-                                             <TableCell className="text-xs py-1 max-w-[200px] truncate">
-                                               {seg.from_address.split(',')[0]} → {seg.to_address.split(',')[0]}
+                                             <TableCell className="text-xs py-1 min-w-[120px] break-words">
+                                               <div className="space-y-0.5">
+                                                 <div className="font-medium">{seg.from_address.split(',')[0]}</div>
+                                                 <div className="text-muted-foreground">→ {seg.to_address.split(',')[0]}</div>
+                                               </div>
                                              </TableCell>
-                                             <TableCell className="text-xs py-1">{seg.distance_km.toFixed(1)}km</TableCell>
-                                             <TableCell className="text-xs py-1">{seg.time_minutes.toFixed(0)}m</TableCell>
-                                             <TableCell className="text-xs py-1 text-green-600">{seg.co2_kg.toFixed(2)}kg</TableCell>
+                                             <TableCell className="text-xs py-1 whitespace-nowrap">{seg.distance_km.toFixed(1)}km</TableCell>
+                                             <TableCell className="text-xs py-1 whitespace-nowrap">{seg.time_minutes.toFixed(0)}m</TableCell>
+                                             <TableCell className="text-xs py-1 text-green-600 whitespace-nowrap">{seg.co2_kg.toFixed(2)}kg</TableCell>
                                            </TableRow>
                                          )) : <TableRow><TableCell colSpan={5} className="text-xs text-muted-foreground text-center py-2">No segments data</TableCell></TableRow>}
                                        </TableBody>
