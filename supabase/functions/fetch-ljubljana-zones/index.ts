@@ -138,57 +138,50 @@ out geom;
         const cleanName = name.replace('Četrtna skupnost ', '');
         const id = zoneNameMap[name] || zoneNameMap[cleanName] || cleanName.toLowerCase().replace(/\s+/g, '-');
         
-        // Extract coordinates - properly assemble outer members into complete rings
+        // Extract coordinates - treat disconnected outer members as separate polygons
         let coordinates: number[][][][] | number[][][] = [];
         let geometryType: 'Polygon' | 'MultiPolygon' = 'Polygon';
         
         if (zone.members) {
           const outerMembers = zone.members.filter(m => m.role === 'outer' && m.geometry);
           if (outerMembers.length > 0) {
-            // CRITICAL FIX: OSM outer members need to be assembled into complete rings
-            // Members are ordered segments that form rings when connected
-            // We need to find which segments connect to form closed rings
+            // Each outer member is a separate polygon part
+            // This correctly handles zones with disconnected pieces
+            const polygons: number[][][][] = [];
             
-            const rings: number[][][] = [];
-            const allSegments = outerMembers.map(m => 
-              (m.geometry || []).map(p => [p.lon, p.lat])
-            );
-            
-            // Simple approach: concatenate all outer members into one ring
-            // This works for most zones where outer members form a single boundary
-            const allPoints: number[][] = [];
-            allSegments.forEach(segment => {
-              allPoints.push(...segment);
+            outerMembers.forEach(member => {
+              if (member.geometry && member.geometry.length > 0) {
+                const points = member.geometry.map(point => [point.lon, point.lat]);
+                
+                // Close the polygon
+                if (points.length > 2 &&
+                    (points[0][0] !== points[points.length - 1][0] || 
+                     points[0][1] !== points[points.length - 1][1])) {
+                  points.push([...points[0]]);
+                }
+                
+                // Ensure counter-clockwise winding for proper fills
+                if (points.length > 2) {
+                  const ring = ensureCounterClockwise(points);
+                  polygons.push([ring]);
+                }
+              }
             });
             
-            // Remove duplicate consecutive points
-            const uniquePoints: number[][] = [];
-            for (let i = 0; i < allPoints.length; i++) {
-              if (i === 0 || 
-                  allPoints[i][0] !== allPoints[i-1][0] || 
-                  allPoints[i][1] !== allPoints[i-1][1]) {
-                uniquePoints.push(allPoints[i]);
-              }
+            if (polygons.length === 1) {
+              coordinates = polygons[0] as number[][][];
+              geometryType = 'Polygon';
+            } else if (polygons.length > 1) {
+              coordinates = polygons as number[][][][];
+              geometryType = 'MultiPolygon';
             }
-            
-            // Close the ring
-            if (uniquePoints.length > 0 && 
-                (uniquePoints[0][0] !== uniquePoints[uniquePoints.length - 1][0] || 
-                 uniquePoints[0][1] !== uniquePoints[uniquePoints.length - 1][1])) {
-              uniquePoints.push([...uniquePoints[0]]);
-            }
-            
-            // Ensure counter-clockwise winding
-            const ring = ensureCounterClockwise(uniquePoints);
-            coordinates = [ring] as number[][][];
-            geometryType = 'Polygon';
           }
         } else if (zone.geometry) {
           // Direct geometry - single polygon
           const points = zone.geometry.map(point => [point.lon, point.lat]);
           
           // Close the polygon
-          if (points.length > 0 && 
+          if (points.length > 2 &&
               (points[0][0] !== points[points.length - 1][0] || 
                points[0][1] !== points[points.length - 1][1])) {
             points.push([...points[0]]);
@@ -200,9 +193,19 @@ out geom;
         }
         
         // Calculate total points
-        const pointCount = (coordinates as number[][][]).reduce((sum, ring) => sum + ring.length, 0);
+        let pointCount = 0;
+        let partCount = 0;
+        if (geometryType === 'MultiPolygon') {
+          const multi = coordinates as number[][][][];
+          pointCount = multi.reduce((sum, poly) => 
+            sum + poly.reduce((s, ring) => s + ring.length, 0), 0);
+          partCount = multi.length;
+        } else {
+          pointCount = (coordinates as number[][][]).reduce((sum, ring) => sum + ring.length, 0);
+          partCount = 1;
+        }
         
-        console.log(`Zone ${name}: ${pointCount} points (${geometryType})`);
+        console.log(`Zone ${name}: ${pointCount} points (${geometryType}, ${partCount} parts)`);
         
         return {
           id,
