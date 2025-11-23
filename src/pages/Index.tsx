@@ -9,6 +9,9 @@ const Index = () => {
   useEffect(() => {
     const fetchAndUpdateZones = async () => {
       try {
+        // FORCE REFRESH: Clear old zone data to ensure we use the latest
+        localStorage.removeItem('ljubljanaZonesOSM');
+        
         console.log('Fetching Ljubljana zones from OpenStreetMap...');
         const { data, error } = await supabase.functions.invoke('fetch-ljubljana-zones');
         
@@ -16,6 +19,7 @@ const Index = () => {
         
         if (data?.success && data?.zones?.length > 0) {
           console.log(`Successfully fetched ${data.zones.length} zones from OpenStreetMap`);
+          console.log(`Zone 0 has ${data.zones[0].coordinates[0].length} coordinate points`);
           // Store in localStorage for the map component to use
           localStorage.setItem('ljubljanaZonesOSM', JSON.stringify(data.zones));
           toast({
