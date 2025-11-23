@@ -159,21 +159,23 @@ function buildRouteBackwards(
     finalDestination.coordinates[0]
   );
   
-  // Estimate time for final destination trip (round trip + delivery)
-  const finalTravelMinutes = (finalDistance / AVERAGE_SPEED_KMH) * 60 * 2; // Round trip
-  const finalDeadline = timeToMinutes(finalDestination.window_end) - SAFETY_BUFFER_MINUTES;
-  const latestDepartureTime = finalDeadline - finalTravelMinutes - DELIVERY_TIME_MINUTES;
-  const availableTime = Math.min(latestDepartureTime - currentTime, maxTimeMinutes - finalTravelMinutes - DELIVERY_TIME_MINUTES);
+  // Calculate round trip time to final destination
+  const finalRoundTripMinutes = (finalDistance / AVERAGE_SPEED_KMH) * 60 * 2 + DELIVERY_TIME_MINUTES;
   
-  // Don't add more stops if we're already close to time limit
-  if (availableTime < 20) {
-    console.log(`  Limited time available (${availableTime.toFixed(0)} min), route has only final destination`);
+  // Reserve time for the final destination trip - only use 60% of remaining time for additional stops
+  const timeForAdditionalStops = (maxTimeMinutes - finalRoundTripMinutes) * 0.6;
+  
+  if (timeForAdditionalStops < 15) {
+    console.log(`  No time for additional stops (${timeForAdditionalStops.toFixed(0)} min remaining), route has only final destination`);
     return route;
   }
   
+  // Limit to 3-6 stops per route for manageable delivery runs
+  const maxStops = vehicleType === 'bike' ? 3 : (vehicleType === 'electric_van' || vehicleType === 'van') ? 5 : 6;
+  
   const candidates = availablePackages.map(pkg => {
     if (routeWeight + pkg.weight_kg > vehicleCapacity) {
-      return { package: pkg, efficiency: -1 };
+      return { package: pkg, efficiency: -1, timeCost: 999 };
     }
     
     // Check 15km radius rule for bikes
@@ -186,46 +188,52 @@ function buildRouteBackwards(
       );
       
       if (distanceFromDepot > 15) {
-        return { package: pkg, efficiency: -1 };
+        return { package: pkg, efficiency: -1, timeCost: 999 };
       }
     }
     
-    const detourCost = haversineDistance(
+    // Calculate if this package is roughly "on the way" to final destination
+    const distanceToPackage = haversineDistance(
       DEPOT_LOCATION.lat,
       DEPOT_LOCATION.lng,
       pkg.coordinates[1],
       pkg.coordinates[0]
-    ) + haversineDistance(
+    );
+    
+    const packageToFinal = haversineDistance(
       pkg.coordinates[1],
       pkg.coordinates[0],
       finalDestination.coordinates[1],
       finalDestination.coordinates[0]
-    ) - finalDistance;
+    );
     
-    const timeCost = (detourCost / AVERAGE_SPEED_KMH) * 60 + DELIVERY_TIME_MINUTES;
+    // Detour cost - should be small if package is on the way
+    const detourDistance = distanceToPackage + packageToFinal - finalDistance;
+    const timeCost = (detourDistance / AVERAGE_SPEED_KMH) * 60 + DELIVERY_TIME_MINUTES;
     
-    if (timeCost > availableTime) {
-      return { package: pkg, efficiency: -1 };
+    // Reject packages that add too much detour time
+    if (timeCost > timeForAdditionalStops / 2) {
+      return { package: pkg, efficiency: -1, timeCost };
     }
     
     const priorityScore = getPriorityScore(pkg.priority);
-    const efficiency = (priorityScore * 10) / timeCost;
+    const efficiency = (priorityScore * 100) / (timeCost + 1);
     
     return { package: pkg, efficiency, timeCost };
   });
   
   const sorted = candidates
     .filter(c => c.efficiency > 0)
-    .sort((a, b) => b.efficiency - a.efficiency);
+    .sort((a, b) => b.efficiency - a.efficiency)
+    .slice(0, maxStops - 1); // Limit candidates to max stops minus final destination
   
   let usedTime = 0;
-  const maxStops = Math.floor(maxTimeMinutes / (DELIVERY_TIME_MINUTES + 10)); // Rough estimate: 10 min travel + 5 min delivery per stop
   
   for (const candidate of sorted) {
-    if (route.length >= maxStops) break; // Limit number of stops
+    if (route.length >= maxStops) break;
     
     const timeCost = candidate.timeCost || 0;
-    if (usedTime + timeCost <= availableTime && 
+    if (usedTime + timeCost <= timeForAdditionalStops && 
         routeWeight + candidate.package.weight_kg <= vehicleCapacity) {
       route.unshift(candidate.package);
       routeWeight += candidate.package.weight_kg;
@@ -233,7 +241,8 @@ function buildRouteBackwards(
     }
   }
   
-  console.log(`  Added ${route.length - 1} intermediate stops (estimated time: ${(usedTime + finalTravelMinutes).toFixed(0)} min)`);
+  const estimatedTotalTime = finalRoundTripMinutes + usedTime;
+  console.log(`  Built route with ${route.length} stops (estimated: ${estimatedTotalTime.toFixed(0)} min of ${maxTimeMinutes} min available)`);
   
   return route;
 }
