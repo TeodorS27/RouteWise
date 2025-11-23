@@ -40,7 +40,7 @@ interface CourierPosition {
 interface Zone {
   id: string;
   name: string;
-  coordinates: number[][][][]; // MultiPolygon format
+  coordinates: number[][]; // LineString format - just points
 }
 
 interface Vehicle {
@@ -338,88 +338,58 @@ export const CourierMap = () => {
       const fetchedZones = await fetchLjubljanaZones();
       
       fetchedZones.forEach((zone, index) => {
-        if (zone.coordinates.length === 0) return;
+        if (!zone.coordinates || zone.coordinates.length === 0) return;
         
-        const totalPoints = zone.coordinates.reduce((sum, polygon) => 
-          sum + polygon.reduce((pSum, ring) => pSum + ring.length, 0), 0);
-        console.log(`Rendering zone ${zone.name} with ${zone.coordinates.length} separate polygon(s), ${totalPoints} total points`);
+        console.log(`Rendering ${zone.name}: ${zone.coordinates.length} points as LINE ONLY`);
         
         const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
 
-        // CRITICAL: Render EACH polygon as a COMPLETELY SEPARATE closed shape
-        // Each polygon: start point → all points → back to start (closed loop) → fill
-        zone.coordinates.forEach((polygonCoords, polygonIndex) => {
-          if (polygonCoords.length === 0 || polygonCoords[0].length === 0) return;
-          
-          const ring = polygonCoords[0]; // Get the outer ring (first ring of polygon)
-          const isClosed = ring[0][0] === ring[ring.length - 1][0] && 
-                          ring[0][1] === ring[ring.length - 1][1];
-          
-          console.log(`  Part ${polygonIndex}: ${ring.length} points, closed: ${isClosed}`);
-          
-          const sourceId = `zone-${zone.id}-part${polygonIndex}`;
-          
-          // Create simple Polygon GeoJSON - closed loop with fill
-          map.current!.addSource(sourceId, {
-            type: 'geojson',
-            data: {
-              type: 'Feature',
-              properties: { 
-                name: zone.name,
-                id: zone.id,
-                part: polygonIndex
-              },
-              geometry: {
-                type: 'Polygon',
-                coordinates: polygonCoords // This is already [ring] format from backend
-              }
+        // Create LineString source - just the boundary line
+        map.current!.addSource(`zone-${zone.id}`, {
+          type: 'geojson',
+          data: {
+            type: 'Feature',
+            properties: { 
+              name: zone.name,
+              id: zone.id
             },
-            // ZERO modifications - render exact coordinates
-            tolerance: 0,
-            buffer: 0,
-            lineMetrics: false,
-            cluster: false,
-            clusterRadius: 0,
-            maxzoom: 24
-          });
-
-          // Fill layer - simple closed shape fill
-          map.current!.addLayer({
-            id: `zone-fill-${zone.id}-part${polygonIndex}`,
-            type: 'fill',
-            source: sourceId,
-            paint: {
-              'fill-color': zoneColor,
-              'fill-opacity': 0.3,
-              'fill-antialias': true // Enable antialiasing for smoother fills
+            geometry: {
+              type: 'LineString',
+              coordinates: zone.coordinates
             }
-          });
-
-          // Border layer - trace the exact loop
-          map.current!.addLayer({
-            id: `zone-border-${zone.id}-part${polygonIndex}`,
-            type: 'line',
-            source: sourceId,
-            layout: {
-              'line-join': 'round', // Smoother corners
-              'line-cap': 'round'
-            },
-            paint: {
-              'line-color': zoneColor,
-              'line-width': 2,
-              'line-opacity': 0.8
-            }
-          });
+          },
+          tolerance: 0,
+          lineMetrics: false
         });
 
-        // Add zone label at center of first polygon
-        const center = turf.center(turf.polygon(zone.coordinates[0]));
-        new mapboxgl.Marker({ 
-          element: createZoneLabel(zone.name, zoneColor),
-          anchor: 'center'
-        })
-          .setLngLat(center.geometry.coordinates as [number, number])
-          .addTo(map.current!);
+        // ONLY draw the border line - NO FILL
+        map.current!.addLayer({
+          id: `zone-border-${zone.id}`,
+          type: 'line',
+          source: `zone-${zone.id}`,
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round'
+          },
+          paint: {
+            'line-color': zoneColor,
+            'line-width': 2,
+            'line-opacity': 1
+          }
+        });
+
+        // Add zone label at approximate center
+        if (zone.coordinates.length > 0) {
+          const midIndex = Math.floor(zone.coordinates.length / 2);
+          const labelPos = zone.coordinates[midIndex] as [number, number];
+          
+          new mapboxgl.Marker({ 
+            element: createZoneLabel(zone.name, zoneColor),
+            anchor: 'center'
+          })
+            .setLngLat(labelPos)
+            .addTo(map.current!);
+        }
       });
       
       // Add origin marker
@@ -556,19 +526,9 @@ export const CourierMap = () => {
         const point = turf.point([lng, lat]);
         let foundZone: string | null = null;
         
-        for (const zone of zones) {
-          if (zone.coordinates.length === 0) continue;
-          // Check each polygon in the MultiPolygon
-          for (const polygonCoords of zone.coordinates) {
-            if (polygonCoords.length === 0) continue;
-            const polygon = turf.polygon(polygonCoords);
-            if (turf.booleanPointInPolygon(point, polygon)) {
-              foundZone = zone.name;
-              break;
-            }
-          }
-          if (foundZone) break;
-        }
+        // For line-based zones, we can't use point-in-polygon
+        // Just assign based on nearest zone label or skip zone detection
+        foundZone = null; // Skip zone assignment for now
         
         // Add new stop
         const newStop: CourierStop = {
