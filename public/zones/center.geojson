@@ -1,0 +1,11 @@
+{
+  "type": "Feature",
+  "properties": {
+    "id": "center",
+    "name": "Četrtna skupnost Center"
+  },
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": []
+  }
+}
