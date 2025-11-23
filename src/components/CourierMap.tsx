@@ -95,6 +95,7 @@ export const CourierMap = () => {
   
   const [isMapReady, setIsMapReady] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
   const [showOrderList, setShowOrderList] = useState(false);
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
   const [showRoutePlan, setShowRoutePlan] = useState(true);
@@ -160,22 +161,42 @@ export const CourierMap = () => {
     }
   };
 
-  const optimizeAllOrders = async () => {
-    if (orders.length === 0) {
-      toast.error('No orders to optimize');
+  const toggleOrderSelection = (orderId: string) => {
+    setSelectedOrderIds(prev => {
+      const newSet = new Set(prev);
+      if (newSet.has(orderId)) {
+        newSet.delete(orderId);
+      } else {
+        newSet.add(orderId);
+      }
+      return newSet;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    if (selectedOrderIds.size === orders.length) {
+      setSelectedOrderIds(new Set());
+    } else {
+      setSelectedOrderIds(new Set(orders.map(o => o.orderId)));
+    }
+  };
+
+  const optimizeSelectedOrders = async () => {
+    if (selectedOrderIds.size === 0) {
+      toast.error('Please select orders to optimize');
       return;
     }
 
-    const ordersWithCoords = orders.filter(o => o.coordinates);
-    if (ordersWithCoords.length === 0) {
-      toast.error('No orders with valid coordinates');
+    const selectedOrders = orders.filter(o => selectedOrderIds.has(o.orderId) && o.coordinates);
+    if (selectedOrders.length === 0) {
+      toast.error('No selected orders with valid coordinates');
       return;
     }
 
     try {
-      toast.info(`Optimizing routes for ${ordersWithCoords.length} orders...`);
+      toast.info(`Optimizing routes for ${selectedOrders.length} selected orders...`);
 
-      const deliveries = ordersWithCoords.map(order => ({
+      const deliveries = selectedOrders.map(order => ({
         orderId: order.orderId,
         address: order.fullAddress,
         coordinates: order.coordinates!,
@@ -381,12 +402,19 @@ export const CourierMap = () => {
               View Origin
             </Button>
             <Button 
-              onClick={optimizeAllOrders}
+              onClick={optimizeSelectedOrders}
               variant="default"
               className="bg-primary"
+              disabled={selectedOrderIds.size === 0}
             >
               <TrendingUp className="h-4 w-4 mr-2" />
-              Optimize All Orders ({orders.length})
+              Optimize Selected ({selectedOrderIds.size})
+            </Button>
+            <Button 
+              onClick={toggleSelectAll}
+              variant="outline"
+            >
+              {selectedOrderIds.size === orders.length ? 'Deselect All' : 'Select All'}
             </Button>
             <Button 
               onClick={() => {
@@ -429,11 +457,23 @@ export const CourierMap = () => {
                   {orders.map(order => (
                     <Card 
                       key={order.orderId}
-                      className="p-3"
+                      className={`p-3 cursor-pointer transition-colors ${
+                        selectedOrderIds.has(order.orderId) 
+                          ? 'border-primary bg-primary/5' 
+                          : ''
+                      }`}
+                      onClick={() => toggleOrderSelection(order.orderId)}
                     >
                       <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold text-sm">{order.orderId}</span>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={selectedOrderIds.has(order.orderId)}
+                            onChange={() => toggleOrderSelection(order.orderId)}
+                            className="cursor-pointer"
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                          <span className="font-semibold text-sm flex-1">{order.orderId}</span>
                           <Badge variant={getPriorityColor(order.priority)}>
                             {order.priority}
                           </Badge>
