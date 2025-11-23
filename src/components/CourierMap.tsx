@@ -6,12 +6,13 @@ import { Card } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { ChevronDown, Package, Truck, TrendingUp, MapPin } from 'lucide-react';
+import { ChevronDown, Package, Truck, TrendingUp, MapPin, Moon, Sun } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { RouteOrder } from '@/types/routePlan';
+import { useTheme } from 'next-themes';
 
 interface Order {
   orderId: string;
@@ -95,6 +96,7 @@ export const CourierMap = () => {
   const map = useRef<mapboxgl.Map | null>(null);
   const originMarker = useRef<mapboxgl.Marker | null>(null);
   const stopMarkers = useRef<mapboxgl.Marker[]>([]);
+  const { theme, setTheme } = useTheme();
   
   const [isMapReady, setIsMapReady] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
@@ -184,6 +186,9 @@ export const CourierMap = () => {
   };
 
   const autoOptimizeOrders = async () => {
+    // Clear selected orders
+    setSelectedOrderIds(new Set());
+    
     if (orders.length === 0) {
       toast.error("No orders available to optimize");
       return;
@@ -459,9 +464,11 @@ export const CourierMap = () => {
 
     mapboxgl.accessToken = MAPBOX_TOKEN;
     
+    const mapStyle = theme === 'dark' ? 'mapbox://styles/mapbox/dark-v11' : 'mapbox://styles/mapbox/light-v11';
+    
     map.current = new mapboxgl.Map({
       container: mapContainer.current,
-      style: 'mapbox://styles/mapbox/light-v11',
+      style: mapStyle,
       center: [14.5058, 46.0569], // Ljubljana center
       zoom: 11,
       pitch: 0,
@@ -537,7 +544,11 @@ export const CourierMap = () => {
   useEffect(() => {
     initializeMap();
     loadOrders();
-  }, []);
+    
+    return () => {
+      map.current?.remove();
+    };
+  }, [theme]);
 
   return (
     <div className="h-screen w-full flex bg-background">
@@ -907,7 +918,25 @@ export const CourierMap = () => {
       )}
 
       {/* Map Container */}
-      <div ref={mapContainer} className="flex-1 h-full" />
+      <div className="flex-1 h-full relative">
+        <div ref={mapContainer} className="absolute inset-0" />
+        
+        {/* Dark Mode Toggle - positioned below north control */}
+        <div className="absolute top-[120px] right-[10px] z-10">
+          <Button
+            size="icon"
+            variant="outline"
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            className="h-[29px] w-[29px] bg-background border border-border shadow-sm"
+          >
+            {theme === 'dark' ? (
+              <Sun className="h-4 w-4" />
+            ) : (
+              <Moon className="h-4 w-4" />
+            )}
+          </Button>
+        </div>
+      </div>
       
       <style>{`
         .mapboxgl-ctrl-bottom-left,
