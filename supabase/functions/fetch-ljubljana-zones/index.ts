@@ -144,20 +144,72 @@ out geom;
         if (zone.members) {
           const outerMembers = zone.members.filter(m => m.role === 'outer' && m.geometry);
           if (outerMembers.length > 0) {
-            // CRITICAL FIX: Concatenate ALL outer members into a SINGLE ring
-            const allPoints: number[][] = [];
-            outerMembers.forEach(member => {
-              if (member.geometry) {
-                member.geometry.forEach(point => {
-                  allPoints.push([point.lon, point.lat]);
-                });
+            // Order ways to form a continuous clockwise path around the perimeter
+            const orderedWays: typeof outerMembers = [];
+            const remainingWays = [...outerMembers];
+            
+            // Start with the first way
+            orderedWays.push(remainingWays.shift()!);
+            
+            // Connect remaining ways end-to-end
+            while (remainingWays.length > 0) {
+              const lastWay = orderedWays[orderedWays.length - 1];
+              if (!lastWay.geometry) break;
+              
+              const lastPoint = lastWay.geometry[lastWay.geometry.length - 1];
+              
+              // Find next way that connects to the end of current path
+              let foundConnection = false;
+              for (let i = 0; i < remainingWays.length; i++) {
+                const way = remainingWays[i];
+                if (!way.geometry || way.geometry.length === 0) continue;
+                
+                const firstPoint = way.geometry[0];
+                const wayLastPoint = way.geometry[way.geometry.length - 1];
+                
+                // Check if this way connects (either direction)
+                const connectsForward = Math.abs(firstPoint.lon - lastPoint.lon) < 0.00001 && 
+                                       Math.abs(firstPoint.lat - lastPoint.lat) < 0.00001;
+                const connectsBackward = Math.abs(wayLastPoint.lon - lastPoint.lon) < 0.00001 && 
+                                        Math.abs(wayLastPoint.lat - lastPoint.lat) < 0.00001;
+                
+                if (connectsForward || connectsBackward) {
+                  const nextWay = remainingWays.splice(i, 1)[0];
+                  
+                  // Reverse if needed to maintain continuity
+                  if (connectsBackward && nextWay.geometry) {
+                    nextWay.geometry = nextWay.geometry.reverse();
+                  }
+                  
+                  orderedWays.push(nextWay);
+                  foundConnection = true;
+                  break;
+                }
               }
-            });
+              
+              // If no connection found, break to avoid infinite loop
+              if (!foundConnection) break;
+            }
+            
+            // Extract coordinates in sequence
+            const allPoints: number[][] = [];
+            for (const way of orderedWays) {
+              if (!way.geometry) continue;
+              
+              for (const point of way.geometry) {
+                // Avoid duplicate consecutive points
+                if (allPoints.length === 0 || 
+                    Math.abs(allPoints[allPoints.length - 1][0] - point.lon) > 0.00001 ||
+                    Math.abs(allPoints[allPoints.length - 1][1] - point.lat) > 0.00001) {
+                  allPoints.push([point.lon, point.lat]);
+                }
+              }
+            }
             
             // Close the polygon by ensuring first point = last point
             if (allPoints.length > 0 && 
-                (allPoints[0][0] !== allPoints[allPoints.length - 1][0] || 
-                 allPoints[0][1] !== allPoints[allPoints.length - 1][1])) {
+                (Math.abs(allPoints[0][0] - allPoints[allPoints.length - 1][0]) > 0.00001 || 
+                 Math.abs(allPoints[0][1] - allPoints[allPoints.length - 1][1]) > 0.00001)) {
               allPoints.push([...allPoints[0]]);
             }
             
