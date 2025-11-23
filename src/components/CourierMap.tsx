@@ -40,7 +40,8 @@ interface CourierPosition {
 interface Zone {
   id: string;
   name: string;
-  coordinates: number[][]; // LineString format - just points
+  geometry: any; // GeoJSON geometry (Polygon or MultiPolygon)
+  properties?: any;
 }
 
 interface Vehicle {
@@ -338,13 +339,13 @@ export const CourierMap = () => {
       const fetchedZones = await fetchLjubljanaZones();
       
       fetchedZones.forEach((zone, index) => {
-        if (!zone.coordinates || zone.coordinates.length === 0) return;
+        if (!zone.geometry) return;
         
-        console.log(`Rendering ${zone.name}: ${zone.coordinates.length} points as LINE ONLY`);
+        console.log(`Rendering ${zone.name} with geometry type: ${zone.geometry.type}`);
         
         const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
 
-        // Create LineString source - just the boundary line
+        // Create GeoJSON source directly from the geometry
         map.current!.addSource(`zone-${zone.id}`, {
           type: 'geojson',
           data: {
@@ -353,16 +354,22 @@ export const CourierMap = () => {
               name: zone.name,
               id: zone.id
             },
-            geometry: {
-              type: 'LineString',
-              coordinates: zone.coordinates
-            }
-          },
-          tolerance: 0,
-          lineMetrics: false
+            geometry: zone.geometry // Use geometry as-is from ArcGIS
+          }
         });
 
-        // ONLY draw the border line - NO FILL
+        // Add fill layer with transparency
+        map.current!.addLayer({
+          id: `zone-fill-${zone.id}`,
+          type: 'fill',
+          source: `zone-${zone.id}`,
+          paint: {
+            'fill-color': zoneColor,
+            'fill-opacity': 0.3
+          }
+        });
+
+        // Add border line
         map.current!.addLayer({
           id: `zone-border-${zone.id}`,
           type: 'line',
@@ -378,18 +385,14 @@ export const CourierMap = () => {
           }
         });
 
-        // Add zone label at approximate center
-        if (zone.coordinates.length > 0) {
-          const midIndex = Math.floor(zone.coordinates.length / 2);
-          const labelPos = zone.coordinates[midIndex] as [number, number];
-          
-          new mapboxgl.Marker({ 
-            element: createZoneLabel(zone.name, zoneColor),
-            anchor: 'center'
-          })
-            .setLngLat(labelPos)
-            .addTo(map.current!);
-        }
+        // Add zone label at center
+        const center = turf.center(zone.geometry);
+        new mapboxgl.Marker({ 
+          element: createZoneLabel(zone.name, zoneColor),
+          anchor: 'center'
+        })
+          .setLngLat(center.geometry.coordinates as [number, number])
+          .addTo(map.current!);
       });
       
       // Add origin marker
@@ -526,9 +529,17 @@ export const CourierMap = () => {
         const point = turf.point([lng, lat]);
         let foundZone: string | null = null;
         
-        // For line-based zones, we can't use point-in-polygon
-        // Just assign based on nearest zone label or skip zone detection
-        foundZone = null; // Skip zone assignment for now
+        for (const zone of zones) {
+          if (!zone.geometry) continue;
+          try {
+            if (turf.booleanPointInPolygon(point, zone.geometry)) {
+              foundZone = zone.name;
+              break;
+            }
+          } catch (e) {
+            console.warn(`Error checking zone ${zone.name}:`, e);
+          }
+        }
         
         // Add new stop
         const newStop: CourierStop = {
