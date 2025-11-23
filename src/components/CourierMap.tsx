@@ -40,7 +40,7 @@ interface CourierPosition {
 interface Zone {
   id: string;
   name: string;
-  coordinates: number[][][];
+  coordinates: number[][][][]; // MultiPolygon format
 }
 
 interface Vehicle {
@@ -338,10 +338,11 @@ export const CourierMap = () => {
       const fetchedZones = await fetchLjubljanaZones();
       
       fetchedZones.forEach((zone, index) => {
-        if (zone.coordinates.length === 0 || zone.coordinates[0].length === 0) return;
+        if (zone.coordinates.length === 0) return;
         
-        const pointCount = zone.coordinates[0].length;
-        console.log(`Rendering zone ${zone.name} with ${pointCount} points`);
+        const totalPoints = zone.coordinates.reduce((sum, polygon) => 
+          sum + polygon.reduce((pSum, ring) => pSum + ring.length, 0), 0);
+        console.log(`Rendering zone ${zone.name} with ${zone.coordinates.length} polygon(s), ${totalPoints} total points`);
         
         // CRITICAL: Use EVERY SINGLE coordinate point with ZERO simplification
         // NO tolerance, NO buffer, NO combining - draw EXACTLY what we receive
@@ -354,7 +355,7 @@ export const CourierMap = () => {
               id: zone.id
             },
             geometry: {
-              type: 'Polygon',
+              type: 'MultiPolygon',
               coordinates: zone.coordinates
             }
           },
@@ -398,7 +399,8 @@ export const CourierMap = () => {
         });
 
         // Add zone label ONLY (not affecting shape)
-        const center = turf.center(turf.polygon(zone.coordinates));
+        // Use the first polygon of the MultiPolygon for center calculation
+        const center = turf.center(turf.polygon(zone.coordinates[0]));
         new mapboxgl.Marker({ 
           element: createZoneLabel(zone.name, zoneColor),
           anchor: 'center'
@@ -542,12 +544,17 @@ export const CourierMap = () => {
         let foundZone: string | null = null;
         
         for (const zone of zones) {
-          if (zone.coordinates.length === 0 || zone.coordinates[0].length === 0) continue;
-          const polygon = turf.polygon(zone.coordinates);
-          if (turf.booleanPointInPolygon(point, polygon)) {
-            foundZone = zone.name;
-            break;
+          if (zone.coordinates.length === 0) continue;
+          // Check each polygon in the MultiPolygon
+          for (const polygonCoords of zone.coordinates) {
+            if (polygonCoords.length === 0) continue;
+            const polygon = turf.polygon(polygonCoords);
+            if (turf.booleanPointInPolygon(point, polygon)) {
+              foundZone = zone.name;
+              break;
+            }
           }
+          if (foundZone) break;
         }
         
         // Add new stop
