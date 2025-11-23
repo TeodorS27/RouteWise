@@ -5,84 +5,27 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-// Helper function to ensure counter-clockwise winding order (GeoJSON standard for outer rings)
-function ensureCounterClockwise(ring: number[][]): number[][] {
-  if (ring.length < 3) return ring;
-  
-  // Calculate signed area using shoelace formula
-  let area = 0;
-  for (let i = 0; i < ring.length - 1; i++) {
-    area += (ring[i + 1][0] - ring[i][0]) * (ring[i + 1][1] + ring[i][1]);
-  }
-  
-  // If area is positive, ring is clockwise - reverse it
-  if (area > 0) {
-    return ring.reverse();
-  }
-  
-  return ring;
-}
-
-interface OverpassResponse {
-  elements: Array<{
-    type: string;
-    id: number;
-    tags?: {
-      name?: string;
-      'name:sl'?: string;
-      boundary?: string;
-      admin_level?: string;
-    };
-    members?: Array<{
-      type: string;
-      ref: number;
-      role: string;
-      lat?: number;
-      lon?: number;
-      geometry?: Array<{ lat: number; lon: number }>;
-    }>;
-    geometry?: Array<{ lat: number; lon: number }>;
-  }>;
-}
-
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
 
   try {
-    console.log('Fetching Ljubljana zone boundaries from OpenStreetMap...');
+    console.log('Fetching Ljubljana districts from official city GIS API...');
     
-    // Overpass API query for ALL 17 Ljubljana districts with flexible name matching
-    const overpassQuery = `
-[out:json][timeout:90];
-area["name"="Ljubljana"]["boundary"="administrative"]["admin_level"="8"]->.a;
-(
-  relation(area.a)["name"~"Center|Bežigrad|Vič|Moste|Šiška|Rožnik|Črnuče|Polje|Jarše|Posavje|Golovec|Rudnik|Trnovo|Sostro|Dravlje|Šmarna|Šentvid",i];
-  relation(area.a)["name"~"Četrtna skupnost"];
-);
-out geom;
-    `.trim();
-
-    const overpassUrl = 'https://overpass-api.de/api/interpreter';
+    // Official Ljubljana Municipality GIS FeatureServer
+    const arcgisUrl = 'https://pobude.ljubljana.si/arcgis/rest/services/MolPobudeSQL_P/MolCetrtneSkupnosti/FeatureServer/0/query?where=1=1&outFields=*&f=geojson';
     
-    console.log('Sending Overpass query...');
-    const response = await fetch(overpassUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: `data=${encodeURIComponent(overpassQuery)}`,
-    });
+    const response = await fetch(arcgisUrl);
 
     if (!response.ok) {
-      throw new Error(`Overpass API error: ${response.status}`);
+      throw new Error(`ArcGIS API error: ${response.status}`);
     }
 
-    const data: OverpassResponse = await response.json();
-    console.log(`Found ${data.elements.length} potential zones`);
+    const geojson = await response.json();
+    console.log(`Received GeoJSON with ${geojson.features?.length || 0} features`);
 
-    // Map zone names to our IDs
+    // Map zone IDs for consistency
     const zoneNameMap: Record<string, string> = {
       'Center': 'center',
       'Bežigrad': 'bezigrad',
@@ -101,90 +44,27 @@ out geom;
       'Dravlje': 'dravlje',
       'Šmarna gora': 'smarna-gora',
       'Šentvid': 'sentvid',
-      'Četrtna skupnost Center': 'center',
-      'Četrtna skupnost Bežigrad': 'bezigrad',
-      'Četrtna skupnost Vič': 'vic',
-      'Četrtna skupnost Moste': 'moste',
-      'Četrtna skupnost Šiška': 'siska',
-      'Četrtna skupnost Rožnik': 'roznik',
-      'Četrtna skupnost Črnuče': 'crnuce',
-      'Četrtna skupnost Polje': 'polje',
-      'Četrtna skupnost Jarše': 'jarse',
-      'Četrtna skupnost Posavje': 'posavje',
-      'Četrtna skupnost Golovec': 'golovec',
-      'Četrtna skupnost Rudnik': 'rudnik',
-      'Četrtna skupnost Trnovo': 'trnovo',
-      'Četrtna skupnost Sostro': 'sostro',
-      'Četrtna skupnost Dravlje': 'dravlje',
-      'Četrtna skupnost Šmarna gora': 'smarna-gora',
-      'Četrtna skupnost Šentvid': 'sentvid',
     };
 
-    // Process zones
-    const zones = data.elements
-      .filter(el => {
-        const name = el.tags?.name || el.tags?.['name:sl'] || '';
-        return el.type === 'relation' && name && (
-          name.includes('Četrtna skupnost') || 
-          Object.keys(zoneNameMap).includes(name)
-        );
-      })
-      .map(zone => {
-        const name = zone.tags?.name || zone.tags?.['name:sl'] || '';
-        const cleanName = name.replace('Četrtna skupnost ', '');
-        const id = zoneNameMap[name] || zoneNameMap[cleanName] || cleanName.toLowerCase().replace(/\s+/g, '-');
+    // Process features - keep GeoJSON structure
+    const zones = geojson.features
+      .filter((feature: any) => feature.geometry && feature.properties)
+      .map((feature: any) => {
+        const name = feature.properties.NAZIV || feature.properties.name || 'Unknown';
+        const cleanName = name.replace('Četrtna skupnost ', '').trim();
+        const id = zoneNameMap[cleanName] || cleanName.toLowerCase().replace(/\s+/g, '-');
         
-        // Extract coordinates - MERGE ALL PARTS into single continuous line
-        let allBoundaryPoints: number[][] = [];
-        
-        if (zone.members) {
-          const outerMembers = zone.members.filter(m => m.role === 'outer' && m.geometry);
-          
-          // Collect ALL boundary points from all outer members
-          outerMembers.forEach(member => {
-            if (member.geometry) {
-              member.geometry.forEach(point => {
-                allBoundaryPoints.push([point.lon, point.lat]);
-              });
-            }
-          });
-        } else if (zone.geometry) {
-          allBoundaryPoints = zone.geometry.map(point => [point.lon, point.lat]);
-        }
-        
-        // Store as a simple coordinate array (LineString format)
-        const coordinates = allBoundaryPoints;
-        
-        console.log(`Zone ${name}: ${coordinates.length} boundary points`);
+        console.log(`Zone: ${name} (${id})`);
         
         return {
           id,
           name: name,
-          coordinates,
-          osmId: zone.id,
-          pointCount: coordinates.length,
+          geometry: feature.geometry, // Keep full GeoJSON geometry
+          properties: feature.properties,
         };
-      })
-      .filter(zone => zone.coordinates.length > 0);
+      });
 
-    // Log which zones were found and which are missing
-    const expectedZones = [
-      'Center', 'Bežigrad', 'Vič', 'Moste', 'Šiška', 'Rožnik', 'Črnuče',
-      'Polje', 'Jarše', 'Posavje', 'Golovec', 'Rudnik', 'Trnovo',
-      'Sostro', 'Dravlje', 'Šmarna gora', 'Šentvid'
-    ];
-    
-    const foundZoneNames = zones.map(z => z.name.replace('Četrtna skupnost ', ''));
-    const missingZones = expectedZones.filter(name => 
-      !foundZoneNames.some(found => found.includes(name) || name.includes(found))
-    );
-    
-    if (missingZones.length > 0) {
-      console.log(`WARNING: Missing ${missingZones.length} zones:`, missingZones.join(', '));
-    }
-
-    console.log(`Processed ${zones.length} zones with valid coordinates`);
-    zones.forEach(z => console.log(`  - ${z.name}: ${z.pointCount} points`));
+    console.log(`Processed ${zones.length} districts from official city data`);
 
     return new Response(
       JSON.stringify({ 
