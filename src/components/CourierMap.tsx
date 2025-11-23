@@ -358,18 +358,18 @@ export const CourierMap = () => {
           }
         });
 
-        // Add fill layer with transparency
+        // Add fill layer with semi-transparent color
         map.current!.addLayer({
           id: `zone-fill-${zone.id}`,
           type: 'fill',
           source: `zone-${zone.id}`,
           paint: {
             'fill-color': zoneColor,
-            'fill-opacity': 0.3
+            'fill-opacity': 0.4 // Increased opacity for better visibility
           }
         });
 
-        // Add border line
+        // Add border line with same color
         map.current!.addLayer({
           id: `zone-border-${zone.id}`,
           type: 'line',
@@ -380,8 +380,8 @@ export const CourierMap = () => {
           },
           paint: {
             'line-color': zoneColor,
-            'line-width': 2,
-            'line-opacity': 1
+            'line-width': 2.5,
+            'line-opacity': 0.9
           }
         });
 

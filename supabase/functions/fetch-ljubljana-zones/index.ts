@@ -49,10 +49,21 @@ serve(async (req) => {
     // Process features - keep GeoJSON structure
     const zones = geojson.features
       .filter((feature: any) => feature.geometry && feature.properties)
-      .map((feature: any) => {
-        const name = feature.properties.NAZIV || feature.properties.name || 'Unknown';
-        const cleanName = name.replace('Četrtna skupnost ', '').trim();
-        const id = zoneNameMap[cleanName] || cleanName.toLowerCase().replace(/\s+/g, '-');
+      .map((feature: any, index: number) => {
+        const props = feature.properties;
+        
+        // Log available properties to see structure
+        if (index === 0) {
+          console.log('First feature properties:', Object.keys(props));
+        }
+        
+        // Try multiple possible property names for district name
+        const name = props.NAZIV || props.naziv || props.NAME || props.name || 
+                     props.IME || props.ime || `District ${index + 1}`;
+        
+        const cleanName = name.replace('Četrtna skupnost ', '').replace('ČS ', '').trim();
+        const id = zoneNameMap[cleanName] || zoneNameMap[name] || 
+                   cleanName.toLowerCase().replace(/\s+/g, '-');
         
         console.log(`Zone: ${name} (${id})`);
         
