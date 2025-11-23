@@ -53,17 +53,28 @@ serve(async (req) => {
   try {
     console.log('Fetching Ljubljana zone boundaries from OpenStreetMap...');
     
-    // Overpass API query for Ljubljana area and its subdivisions
-    // Using relation search for Ljubljana city and its districts
+    // Overpass API query for ALL 17 Ljubljana districts
     const overpassQuery = `
 [out:json][timeout:90];
-// Get Ljubljana city area
 area["name"="Ljubljana"]["boundary"="administrative"]["admin_level"="8"]->.a;
-// Get all district relations within Ljubljana
 (
-  relation(area.a)["boundary"="administrative"];
-  relation(area.a)["place"="suburb"];
-  relation(area.a)["name"~"Četrtna skupnost"];
+  relation(area.a)["name"="Četrtna skupnost Center"];
+  relation(area.a)["name"="Četrtna skupnost Bežigrad"];
+  relation(area.a)["name"="Četrtna skupnost Vič"];
+  relation(area.a)["name"="Četrtna skupnost Moste"];
+  relation(area.a)["name"="Četrtna skupnost Šiška"];
+  relation(area.a)["name"="Četrtna skupnost Rožnik"];
+  relation(area.a)["name"="Četrtna skupnost Črnuče"];
+  relation(area.a)["name"="Četrtna skupnost Polje"];
+  relation(area.a)["name"="Četrtna skupnost Jarše"];
+  relation(area.a)["name"="Četrtna skupnost Posavje"];
+  relation(area.a)["name"="Četrtna skupnost Golovec"];
+  relation(area.a)["name"="Četrtna skupnost Rudnik"];
+  relation(area.a)["name"="Četrtna skupnost Trnovo"];
+  relation(area.a)["name"="Četrtna skupnost Sostro"];
+  relation(area.a)["name"="Četrtna skupnost Dravlje"];
+  relation(area.a)["name"="Četrtna skupnost Šmarna gora"];
+  relation(area.a)["name"="Četrtna skupnost Šentvid"];
 );
 out geom;
     `.trim();
@@ -138,35 +149,33 @@ out geom;
         const cleanName = name.replace('Četrtna skupnost ', '');
         const id = zoneNameMap[name] || zoneNameMap[cleanName] || cleanName.toLowerCase().replace(/\s+/g, '-');
         
-        // Extract coordinates from geometry - get ALL points without simplification
-        let coordinates: number[][][] = [];
+        // Extract coordinates as MultiPolygon - each outer member is a SEPARATE polygon
+        let coordinates: number[][][][] = [];
         
         if (zone.members) {
           const outerMembers = zone.members.filter(m => m.role === 'outer' && m.geometry);
-          if (outerMembers.length > 0) {
-            // CRITICAL FIX: Concatenate ALL outer members into a SINGLE ring
-            const allPoints: number[][] = [];
-            outerMembers.forEach(member => {
-              if (member.geometry) {
-                member.geometry.forEach(point => {
-                  allPoints.push([point.lon, point.lat]);
-                });
+          
+          // Group connected outer members into separate polygons
+          outerMembers.forEach(member => {
+            if (member.geometry) {
+              const points: number[][] = member.geometry.map(point => [point.lon, point.lat]);
+              
+              // Close the polygon
+              if (points.length > 0 && 
+                  (points[0][0] !== points[points.length - 1][0] || 
+                   points[0][1] !== points[points.length - 1][1])) {
+                points.push([...points[0]]);
               }
-            });
-            
-            // Close the polygon by ensuring first point = last point
-            if (allPoints.length > 0 && 
-                (allPoints[0][0] !== allPoints[allPoints.length - 1][0] || 
-                 allPoints[0][1] !== allPoints[allPoints.length - 1][1])) {
-              allPoints.push([...allPoints[0]]);
+              
+              // Ensure counter-clockwise winding
+              const ring = ensureCounterClockwise(points);
+              
+              // Each outer member is a separate polygon in the MultiPolygon
+              coordinates.push([ring]);
             }
-            
-            // CRITICAL: Ensure counter-clockwise winding for GeoJSON (required for fill)
-            const ring = ensureCounterClockwise(allPoints);
-            coordinates = [ring];
-          }
+          });
         } else if (zone.geometry) {
-          // Direct geometry - include all points
+          // Direct geometry - single polygon
           const points = zone.geometry.map(point => [point.lon, point.lat]);
           
           // Close the polygon
@@ -176,20 +185,21 @@ out geom;
             points.push([...points[0]]);
           }
           
-          // CRITICAL: Ensure counter-clockwise winding for GeoJSON (required for fill)
+          // Ensure counter-clockwise winding
           const ring = ensureCounterClockwise(points);
-          coordinates = [ring];
+          coordinates = [[ring]];
         }
         
-        const pointCount = coordinates.reduce((sum, ring) => sum + ring.length, 0);
-        console.log(`Zone ${name}: ${pointCount} points`);
+        const totalPoints = coordinates.reduce((sum, polygon) => 
+          sum + polygon.reduce((pSum, ring) => pSum + ring.length, 0), 0);
+        console.log(`Zone ${name}: ${coordinates.length} polygon(s), ${totalPoints} total points`);
         
         return {
           id,
           name: name,
           coordinates,
           osmId: zone.id,
-          pointCount,
+          pointCount: totalPoints,
         };
       })
       .filter(zone => zone.coordinates.length > 0);
