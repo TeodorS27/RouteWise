@@ -10,6 +10,7 @@ import { ChevronDown, Package, Truck, TrendingUp, MapPin } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
+import type { RouteOrder } from '@/types/routePlan';
 
 interface Order {
   orderId: string;
@@ -177,6 +178,113 @@ export const CourierMap = () => {
       setSelectedOrderIds(new Set());
     } else {
       setSelectedOrderIds(new Set(orders.map(o => o.orderId)));
+    }
+  };
+
+  const autoOptimizeOrders = async () => {
+    if (orders.length === 0) {
+      toast.error("No orders available to optimize");
+      return;
+    }
+
+    try {
+      toast.info(`Auto-optimizing all ${orders.length} orders with reverse-planning algorithm...`);
+      
+      const deliveries = orders
+        .filter(o => o.coordinates)
+        .map(order => ({
+          orderId: order.orderId,
+          address: order.fullAddress,
+          coordinates: order.coordinates!,
+          weight_kg: order.weight,
+          priority: order.priority,
+          window_start: order.windowStart,
+          window_end: order.windowEnd
+        }));
+
+      const { data, error } = await supabase.functions.invoke('auto-optimize-routes', {
+        body: { deliveries }
+      });
+
+      if (error) throw error;
+
+      setRouteMetrics(data);
+
+      // Clear existing routes
+      for (let i = 0; i < 10; i++) {
+        if (map.current?.getSource(`route-${i}`)) {
+          map.current.removeLayer(`route-${i}`);
+          map.current.removeSource(`route-${i}`);
+        }
+      }
+
+      // Clear existing markers
+      stopMarkers.current.forEach(marker => marker.remove());
+      stopMarkers.current = [];
+
+      // Add all routes to map with different colors
+      const routeColors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
+      
+      data.routes.forEach((route: RouteResult, index: number) => {
+        const color = routeColors[index % routeColors.length];
+        
+        map.current!.addSource(`route-${index}`, {
+          type: 'geojson',
+          data: {
+            type: 'Feature',
+            properties: {},
+            geometry: {
+              type: 'LineString',
+              coordinates: route.polyline
+            }
+          }
+        });
+
+        map.current!.addLayer({
+          id: `route-${index}`,
+          type: 'line',
+          source: `route-${index}`,
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round'
+          },
+          paint: {
+            'line-color': color,
+            'line-width': 4,
+            'line-opacity': 0.8
+          }
+        });
+
+        // Add numbered markers for each stop
+        route.visits.forEach((visit: RouteOrder) => {
+          const stopEl = document.createElement('div');
+          stopEl.style.width = '28px';
+          stopEl.style.height = '28px';
+          stopEl.style.borderRadius = '50%';
+          stopEl.style.backgroundColor = color;
+          stopEl.style.border = '2px solid white';
+          stopEl.style.boxShadow = '0 2px 4px rgba(0,0,0,0.3)';
+          stopEl.style.display = 'flex';
+          stopEl.style.alignItems = 'center';
+          stopEl.style.justifyContent = 'center';
+          stopEl.style.fontWeight = 'bold';
+          stopEl.style.fontSize = '12px';
+          stopEl.style.color = 'white';
+          stopEl.textContent = visit.sequence.toString();
+          
+          const marker = new mapboxgl.Marker(stopEl)
+            .setLngLat(visit.coordinates)
+            .setPopup(new mapboxgl.Popup().setHTML(`<strong>Stop ${visit.sequence}</strong><br/>${visit.orderId}<br/>${visit.address}`))
+            .addTo(map.current!);
+          
+          stopMarkers.current.push(marker);
+        });
+      });
+
+      toast.success(`✓ Auto-optimized! Created ${data.summary.total_routes} routes for ${data.summary.total_deliveries} deliveries`);
+    } catch (error) {
+      console.error('Auto-optimization error:', error);
+      toast.error('Failed to auto-optimize routes');
     }
   };
 
@@ -402,6 +510,15 @@ export const CourierMap = () => {
                 size="sm"
               >
                 View Origin
+              </Button>
+              <Button 
+                onClick={autoOptimizeOrders}
+                variant="default"
+                className="bg-gradient-to-r from-primary to-purple-600"
+                size="sm"
+              >
+                <TrendingUp className="h-4 w-4 mr-2" />
+                Auto Optimize
               </Button>
               <Button 
                 onClick={optimizeSelectedOrders}
