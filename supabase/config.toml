@@ -1,7 +1,1 @@
 project_id = "hhoibrxxxkbhopfjdqka"
-
-[functions.geocode]
-verify_jwt = false
-
-[functions.calculate-route]
-verify_jwt = false
