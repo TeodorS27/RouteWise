@@ -103,7 +103,6 @@ export const CourierMap = () => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
   const [isOrdersOpen, setIsOrdersOpen] = useState(false);
-  const [isRoutePlanOpen, setIsRoutePlanOpen] = useState(false);
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
   const [selectedTimeWindow, setSelectedTimeWindow] = useState<string>('08:00-10:00');
 
@@ -192,9 +191,8 @@ export const CourierMap = () => {
     // Clear selected orders
     setSelectedOrderIds(new Set());
     
-    // Collapse Orders, expand Route Plan
+    // Collapse Orders on auto-optimize
     setIsOrdersOpen(false);
-    setIsRoutePlanOpen(true);
     
     if (orders.length === 0) {
       toast.error("No orders available to optimize");
@@ -341,6 +339,9 @@ export const CourierMap = () => {
   };
 
   const optimizeSelectedOrders = async () => {
+    // Collapse Orders on optimize
+    setIsOrdersOpen(false);
+    
     if (selectedOrderIds.size === 0) {
       toast.error('Please select orders to optimize');
       return;
@@ -671,11 +672,11 @@ export const CourierMap = () => {
               </Button>
             </div>
 
-            {/* Collapsible Orders and Route Plan */}
+            {/* Collapsible Orders and Static Route Plan */}
             <div className="flex-1 flex flex-col overflow-hidden">
               {/* Orders Section - Collapsible */}
               <Collapsible open={isOrdersOpen} onOpenChange={setIsOrdersOpen} className="border-b border-border">
-                <CollapsibleTrigger className="w-full p-3 flex items-center justify-between hover:bg-muted/50 bg-muted/30">
+                <CollapsibleTrigger className="w-full p-3 flex items-center justify-between hover:bg-muted/50 bg-muted/30 transition-colors">
                   <div className="flex items-center gap-2">
                     <Package className="h-4 w-4" />
                     <span className="font-semibold">Orders ({orders.length})</span>
@@ -683,10 +684,10 @@ export const CourierMap = () => {
                       <Badge variant="secondary">{selectedOrderIds.size} selected</Badge>
                     )}
                   </div>
-                  {isOrdersOpen ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
+                  {isOrdersOpen ? <ChevronUp className="h-5 w-5 transition-transform" /> : <ChevronDown className="h-5 w-5 transition-transform" />}
                 </CollapsibleTrigger>
-                <CollapsibleContent className="overflow-hidden"  style={{ height: isOrdersOpen ? '70vh' : '0' }}>
-                  <ScrollArea className="h-full">
+                <CollapsibleContent className="overflow-hidden data-[state=open]:animate-accordion-down data-[state=closed]:animate-accordion-up">
+                  <ScrollArea className="h-[calc(100vh-280px)]">
                     <div className="p-3 space-y-2">
                       {orders.map(order => (
                         <Card 
@@ -741,9 +742,9 @@ export const CourierMap = () => {
                 </CollapsibleContent>
               </Collapsible>
 
-              {/* Route Plan Section - Collapsible */}
-              <Collapsible open={isRoutePlanOpen} onOpenChange={setIsRoutePlanOpen} className="flex-1 flex flex-col border-t border-border overflow-hidden">
-                <CollapsibleTrigger className="w-full p-3 flex items-center justify-between hover:bg-muted/50 bg-muted/30 border-b">
+              {/* Route Plan Section - Static (Not Collapsible) */}
+              <div className="flex-1 flex flex-col border-t border-border overflow-hidden">
+                <div className="p-3 border-b bg-muted/30">
                   <div className="flex items-center gap-2">
                     <Truck className="h-4 w-4" />
                     <span className="font-semibold">Route Plan</span>
@@ -751,12 +752,10 @@ export const CourierMap = () => {
                       <Badge variant="secondary">{routeMetrics.summary.total_routes} routes</Badge>
                     )}
                   </div>
-                  {isRoutePlanOpen ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
-                </CollapsibleTrigger>
-                <CollapsibleContent className="flex-1 overflow-hidden">
+                </div>
 
-                  {routeMetrics && routeMetrics.routes && routeMetrics.routes.length > 0 ? (
-                    <ScrollArea className="h-full">
+                {routeMetrics && routeMetrics.routes && routeMetrics.routes.length > 0 ? (
+                  <ScrollArea className="flex-1">
                       <div className="p-3 space-y-3">
                         {/* Summary Metrics */}
                         <div className="grid grid-cols-2 gap-2 text-xs">
@@ -908,16 +907,15 @@ export const CourierMap = () => {
                         })}
                       </div>
                     </ScrollArea>
-                  ) : (
-                    <div className="flex-1 flex items-center justify-center p-6 text-center">
-                      <div className="text-muted-foreground">
-                        <Truck className="h-12 w-12 mx-auto mb-3 opacity-50" />
-                        <p className="text-sm">Select orders and click "Optimize" to generate routes</p>
-                      </div>
+                ) : (
+                  <div className="flex-1 flex items-center justify-center p-6 text-center">
+                    <div className="text-muted-foreground">
+                      <Truck className="h-12 w-12 mx-auto mb-3 opacity-50" />
+                      <p className="text-sm">Select orders and click "Optimize" to generate routes</p>
                     </div>
-                  )}
-                </CollapsibleContent>
-              </Collapsible>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </>
