@@ -145,7 +145,8 @@ function buildRouteBackwards(
   finalDestination: OrderInput,
   availablePackages: OrderInput[],
   currentTime: number,
-  vehicleCapacity: number
+  vehicleCapacity: number,
+  vehicleType?: string
 ): OrderInput[] {
   const route: OrderInput[] = [finalDestination];
   let routeWeight = finalDestination.weight_kg;
@@ -165,6 +166,20 @@ function buildRouteBackwards(
   const candidates = availablePackages.map(pkg => {
     if (routeWeight + pkg.weight_kg > vehicleCapacity) {
       return { package: pkg, efficiency: -1 };
+    }
+    
+    // Check 15km radius rule for bikes
+    if (vehicleType === 'bike') {
+      const distanceFromDepot = haversineDistance(
+        DEPOT_LOCATION.lat,
+        DEPOT_LOCATION.lng,
+        pkg.coordinates[1],
+        pkg.coordinates[0]
+      );
+      
+      if (distanceFromDepot > 15) {
+        return { package: pkg, efficiency: -1 };
+      }
     }
     
     const detourCost = haversineDistance(
@@ -310,7 +325,27 @@ serve(async (req) => {
       
       console.log(`  Final destination: ${finalDestination.address} (${finalDestination.priority})`);
       
-      const routeStops = buildRouteBackwards(finalDestination, availablePackages, windowStartMinutes, currentVehicle.capacity_kg);
+      // Check if bike can handle this route (15km radius rule)
+      if (currentVehicle.type === 'bike') {
+        const distanceToFinal = haversineDistance(
+          DEPOT_LOCATION.lat,
+          DEPOT_LOCATION.lng,
+          finalDestination.coordinates[1],
+          finalDestination.coordinates[0]
+        );
+        
+        if (distanceToFinal > 15) {
+          console.log(`  Package is ${distanceToFinal.toFixed(1)}km away, exceeds bike 15km radius - skipping to next vehicle`);
+          vehicleIndex++;
+          if (vehicleIndex >= vehicles.length) {
+            vehicleIndex = 0;
+            lastRouteAngle = (lastRouteAngle + 90) % 360;
+          }
+          continue;
+        }
+      }
+      
+      const routeStops = buildRouteBackwards(finalDestination, availablePackages, windowStartMinutes, currentVehicle.capacity_kg, currentVehicle.type);
       
       console.log(`  Built route with ${routeStops.length} stops`);
       
