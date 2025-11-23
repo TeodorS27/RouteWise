@@ -41,6 +41,10 @@ interface Zone {
   id: string;
   name: string;
   coordinates: number[][][];
+  baseId?: string;  // Original zone ID for zones split into parts
+  baseName?: string;  // Original zone name for zones split into parts
+  partIndex?: number;  // Which part of a multi-part zone (1-indexed)
+  totalParts?: number;  // Total number of parts for this zone
 }
 
 interface Vehicle {
@@ -341,17 +345,23 @@ export const CourierMap = () => {
         if (zone.coordinates.length === 0 || zone.coordinates[0].length === 0) return;
         
         const pointCount = zone.coordinates[0].length;
-        console.log(`Rendering zone ${zone.name} with ${pointCount} points`);
+        const displayInfo = zone.totalParts && zone.totalParts > 1 
+          ? `${zone.name} (part ${zone.partIndex}/${zone.totalParts})`
+          : zone.name;
+        console.log(`Rendering ${displayInfo} with ${pointCount} points`);
         
         // CRITICAL: Use EVERY SINGLE coordinate point with ZERO simplification
         // NO tolerance, NO buffer, NO combining - draw EXACTLY what we receive
+        // Each zone part is rendered as a completely separate layer
         map.current!.addSource(`zone-${zone.id}`, {
           type: 'geojson',
           data: {
             type: 'Feature',
             properties: { 
               name: zone.name,
-              id: zone.id
+              id: zone.id,
+              baseId: zone.baseId,
+              baseName: zone.baseName
             },
             geometry: {
               type: 'Polygon',
@@ -367,9 +377,13 @@ export const CourierMap = () => {
           maxzoom: 24
         });
 
-        const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
+        // Use baseId for color selection so all parts of same zone have same color
+        const colorIndex = zone.baseId 
+          ? Array.from(new Set(fetchedZones.map(z => z.baseId || z.id))).indexOf(zone.baseId)
+          : index;
+        const zoneColor = ZONE_COLORS[colorIndex % ZONE_COLORS.length];
 
-        // Zone fill - use EVERY point for filling
+        // Zone fill - use EVERY point for filling, SEPARATELY for each part
         map.current!.addLayer({
           id: `zone-fill-${zone.id}`,
           type: 'fill',
@@ -381,7 +395,7 @@ export const CourierMap = () => {
           }
         });
 
-        // Zone border - draw EXACT boundaries with ZERO rounding
+        // Zone border - draw EXACT boundaries with ZERO rounding, SEPARATELY for each part
         map.current!.addLayer({
           id: `zone-border-${zone.id}`,
           type: 'line',
@@ -545,7 +559,8 @@ export const CourierMap = () => {
           if (zone.coordinates.length === 0 || zone.coordinates[0].length === 0) continue;
           const polygon = turf.polygon(zone.coordinates);
           if (turf.booleanPointInPolygon(point, polygon)) {
-            foundZone = zone.name;
+            // Use baseName if available (for multi-part zones), otherwise use name
+            foundZone = zone.baseName || zone.name;
             break;
           }
         }
