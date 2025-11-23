@@ -134,70 +134,35 @@ out geom;
         const cleanName = name.replace('Četrtna skupnost ', '');
         const id = zoneNameMap[name] || zoneNameMap[cleanName] || cleanName.toLowerCase().replace(/\s+/g, '-');
         
-        // Extract coordinates as MultiPolygon - each outer member is a SEPARATE polygon
-        let coordinates: number[][][][] = [];
+        // Extract coordinates - MERGE ALL PARTS into single continuous line
+        let allBoundaryPoints: number[][] = [];
         
         if (zone.members) {
           const outerMembers = zone.members.filter(m => m.role === 'outer' && m.geometry);
           
-          // Group connected outer members into separate polygons
+          // Collect ALL boundary points from all outer members
           outerMembers.forEach(member => {
             if (member.geometry) {
-              const points: number[][] = member.geometry.map(point => [point.lon, point.lat]);
-              
-              // Close the polygon
-              if (points.length > 0 && 
-                  (points[0][0] !== points[points.length - 1][0] || 
-                   points[0][1] !== points[points.length - 1][1])) {
-                points.push([...points[0]]);
-              }
-              
-          // CRITICAL: Verify polygon is closed (first point = last point)
-          const ring = ensureCounterClockwise(points);
-          
-          if (ring.length < 3) {
-            console.warn(`Skipping invalid polygon with ${ring.length} points`);
-            return;
-          }
-          
-          // Double-check closure
-          const firstPoint = ring[0];
-          const lastPoint = ring[ring.length - 1];
-          if (firstPoint[0] !== lastPoint[0] || firstPoint[1] !== lastPoint[1]) {
-            console.warn(`Polygon not closed, forcing closure`);
-            ring.push([...firstPoint]);
-          }
-          
-          // Each outer member is a separate closed polygon
-          coordinates.push([ring]);
+              member.geometry.forEach(point => {
+                allBoundaryPoints.push([point.lon, point.lat]);
+              });
             }
           });
         } else if (zone.geometry) {
-          // Direct geometry - single polygon
-          const points = zone.geometry.map(point => [point.lon, point.lat]);
-          
-          // Close the polygon
-          if (points.length > 0 && 
-              (points[0][0] !== points[points.length - 1][0] || 
-               points[0][1] !== points[points.length - 1][1])) {
-            points.push([...points[0]]);
-          }
-          
-          // Ensure counter-clockwise winding
-          const ring = ensureCounterClockwise(points);
-          coordinates = [[ring]];
+          allBoundaryPoints = zone.geometry.map(point => [point.lon, point.lat]);
         }
         
-        const totalPoints = coordinates.reduce((sum, polygon) => 
-          sum + polygon.reduce((pSum, ring) => pSum + ring.length, 0), 0);
-        console.log(`Zone ${name}: ${coordinates.length} polygon(s), ${totalPoints} total points`);
+        // Store as a simple coordinate array (LineString format)
+        const coordinates = allBoundaryPoints;
+        
+        console.log(`Zone ${name}: ${coordinates.length} boundary points`);
         
         return {
           id,
           name: name,
           coordinates,
           osmId: zone.id,
-          pointCount: totalPoints,
+          pointCount: coordinates.length,
         };
       })
       .filter(zone => zone.coordinates.length > 0);
