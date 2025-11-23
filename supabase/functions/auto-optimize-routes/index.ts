@@ -173,7 +173,10 @@ function buildRouteBackwards(
   // Limit to 3-6 stops per route for manageable delivery runs
   const maxStops = vehicleType === 'bike' ? 3 : (vehicleType === 'electric_van' || vehicleType === 'van') ? 5 : 6;
   
-  const candidates = availablePackages.map(pkg => {
+  // CRITICAL: Filter out the final destination from candidates to avoid duplicates
+  const candidatePackages = availablePackages.filter(pkg => pkg.orderId !== finalDestination.orderId);
+  
+  const candidates = candidatePackages.map(pkg => {
     if (routeWeight + pkg.weight_kg > vehicleCapacity) {
       return { package: pkg, efficiency: -1, timeCost: 999 };
     }
@@ -228,14 +231,22 @@ function buildRouteBackwards(
     .slice(0, maxStops - 1); // Limit candidates to max stops minus final destination
   
   let usedTime = 0;
+  const addedOrderIds = new Set([finalDestination.orderId]); // Track added orders to prevent duplicates
   
   for (const candidate of sorted) {
     if (route.length >= maxStops) break;
+    
+    // CRITICAL: Skip if this order is already in the route
+    if (addedOrderIds.has(candidate.package.orderId)) {
+      console.log(`  Skipping duplicate order ${candidate.package.orderId}`);
+      continue;
+    }
     
     const timeCost = candidate.timeCost || 0;
     if (usedTime + timeCost <= timeForAdditionalStops && 
         routeWeight + candidate.package.weight_kg <= vehicleCapacity) {
       route.unshift(candidate.package);
+      addedOrderIds.add(candidate.package.orderId);
       routeWeight += candidate.package.weight_kg;
       usedTime += timeCost;
     }
