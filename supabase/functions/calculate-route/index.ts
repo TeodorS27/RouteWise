@@ -131,17 +131,21 @@ function selectOptimalVehicleForRoute(deliveries: OrderInput[], availableVehicle
   const depotLat = DEPOT_LOCATION.lat;
   const depotLng = DEPOT_LOCATION.lng;
   
-  // Calculate if route is suitable for bike (all deliveries near depot)
-  const avgDistance = deliveries.reduce((sum, d) => {
-    return sum + haversineDistance(depotLat, depotLng, d.coordinates[1], d.coordinates[0]);
-  }, 0) / deliveries.length;
+  // Check if any delivery is outside 15km radius (bikes can't go outside this radius)
+  const maxDistance = Math.max(...deliveries.map(d => 
+    haversineDistance(depotLat, depotLng, d.coordinates[1], d.coordinates[0])
+  ));
+  
+  const bikeRadiusKm = 15;
+  const isBikeSuitable = maxDistance <= bikeRadiusKm;
   
   // Find suitable vehicle types from catalog
   let suitableTypes = VEHICLE_CATALOG.filter(vt => vt.capacity_kg >= totalWeight);
   
-  // If bike range check applies
-  if (suitableTypes.some(vt => vt.type === 'bike') && avgDistance > (VEHICLE_CATALOG.find(vt => vt.type === 'bike')?.max_distance_km || 15)) {
+  // If any delivery is outside 15km radius, bikes cannot be used
+  if (!isBikeSuitable) {
     suitableTypes = suitableTypes.filter(vt => vt.type !== 'bike');
+    console.log(`  Max delivery distance: ${maxDistance.toFixed(1)}km - bikes excluded (>15km radius)`);
   }
   
   if (suitableTypes.length === 0) {

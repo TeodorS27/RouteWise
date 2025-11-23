@@ -370,11 +370,16 @@ export const CourierMap = () => {
       stopMarkers.current.forEach(marker => marker.remove());
       stopMarkers.current = [];
 
-      // Add all routes to map with different colors
-      const routeColors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
+      // Generate unique colors for each route using HSL color space
+      const generateUniqueColor = (index: number, total: number): string => {
+        const hue = (index * 360 / Math.max(total, 1)) % 360;
+        const saturation = 70 + (index % 3) * 10; // Vary between 70-90%
+        const lightness = 50 + (index % 2) * 10; // Vary between 50-60%
+        return `hsl(${hue}, ${saturation}%, ${lightness}%)`;
+      };
       
       data.routes.forEach((route: RouteResult, index: number) => {
-        const color = routeColors[index % routeColors.length];
+        const color = generateUniqueColor(index, data.routes.length);
         
         map.current!.addSource(`route-${index}`, {
           type: 'geojson',
