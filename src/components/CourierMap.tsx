@@ -589,19 +589,39 @@ export const CourierMap = () => {
                 {selectedOrderIds.size === orders.length ? 'Deselect All' : 'Select All'}
               </Button>
               <Button 
-                onClick={() => {
-                  stopMarkers.current.forEach(marker => marker.remove());
-                  stopMarkers.current = [];
-                  setRouteMetrics(null);
-                  
-                  for (let i = 0; i < 10; i++) {
-                    if (map.current?.getSource(`route-${i}`)) {
-                      map.current.removeLayer(`route-${i}`);
-                      map.current.removeSource(`route-${i}`);
+                onClick={async () => {
+                  try {
+                    // Clear database tables
+                    const { error: deliveriesError } = await supabase
+                      .from('deliveries')
+                      .delete()
+                      .neq('id', '00000000-0000-0000-0000-000000000000');
+                    
+                    const { error: routesError } = await supabase
+                      .from('routes')
+                      .delete()
+                      .neq('id', '00000000-0000-0000-0000-000000000000');
+                    
+                    if (deliveriesError) throw deliveriesError;
+                    if (routesError) throw routesError;
+                    
+                    // Clear UI elements
+                    stopMarkers.current.forEach(marker => marker.remove());
+                    stopMarkers.current = [];
+                    setRouteMetrics(null);
+                    
+                    for (let i = 0; i < 10; i++) {
+                      if (map.current?.getSource(`route-${i}`)) {
+                        map.current.removeLayer(`route-${i}`);
+                        map.current.removeSource(`route-${i}`);
+                      }
                     }
+                    
+                    toast.success('All routes and deliveries cleared from database');
+                  } catch (error) {
+                    console.error('Clear error:', error);
+                    toast.error('Failed to clear database tables');
                   }
-                  
-                  toast.success('All routes cleared');
                 }}
                 variant="secondary"
                 size="sm"
