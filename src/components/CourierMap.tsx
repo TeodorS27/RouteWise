@@ -68,8 +68,11 @@ interface RouteSegment {
 
 interface RouteResult {
   route_id: string;
-  time_bucket: number;
-  time_bucket_label: string;
+  route_number?: number;
+  starting_package?: string;
+  allowed_regions?: string[];
+  time_bucket?: number;
+  time_bucket_label?: string;
   vehicle: Vehicle;
   polyline: [number, number][];
   visits: any[];
@@ -79,6 +82,7 @@ interface RouteResult {
   co2_kg: number;
   weight_kg: number;
   deliveries_count: number;
+  efficiency?: number;
 }
 
 interface RouteMetrics {
@@ -92,7 +96,9 @@ interface RouteMetrics {
     total_time_minutes: number;
     total_co2_kg: number;
     co2_saved_kg: number;
-    time_buckets_used: string[];
+    average_efficiency?: number;
+    optimization_mode?: string;
+    time_buckets_used?: string[];
   };
 }
 
@@ -749,10 +755,18 @@ export const CourierMap = () => {
                         <span className="text-muted-foreground block mb-1">Saved</span>
                         <p className="font-semibold text-base text-green-600">{routeMetrics.summary.co2_saved_kg.toFixed(2)} kg</p>
                       </div>
-                      <div className="p-2 bg-muted/30 rounded">
-                        <span className="text-muted-foreground block mb-1">Windows</span>
-                        <p className="font-semibold text-base">{routeMetrics.summary.time_buckets_used.length}</p>
-                      </div>
+                      {routeMetrics.summary.average_efficiency && (
+                        <div className="p-2 bg-blue-500/10 rounded border border-blue-500/20">
+                          <span className="text-muted-foreground block mb-1">Efficiency</span>
+                          <p className="font-semibold text-base text-blue-600">{routeMetrics.summary.average_efficiency.toFixed(2)} del/km</p>
+                        </div>
+                      )}
+                      {routeMetrics.summary.time_buckets_used && routeMetrics.summary.time_buckets_used.length > 0 && (
+                        <div className="p-2 bg-muted/30 rounded">
+                          <span className="text-muted-foreground block mb-1">Windows</span>
+                          <p className="font-semibold text-base">{routeMetrics.summary.time_buckets_used.length}</p>
+                        </div>
+                      )}
                     </div>
                   </div>
                   
@@ -764,11 +778,13 @@ export const CourierMap = () => {
                             <div className="flex items-center justify-between mb-2">
                               <div className="flex items-center gap-2">
                                 <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center text-xs font-semibold">
-                                  {routeIndex + 1}
+                                  {route.route_number || routeIndex + 1}
                                 </div>
                                 <div>
                                   <div className="font-medium text-sm">{route.vehicle.name}</div>
-                                  <div className="text-xs text-muted-foreground">{route.time_bucket_label}</div>
+                                  <div className="text-xs text-muted-foreground">
+                                    {route.time_bucket_label || 'Region-based routing'}
+                                  </div>
                                 </div>
                               </div>
                               <div className="text-right text-xs space-y-1">
@@ -776,6 +792,30 @@ export const CourierMap = () => {
                                 <div className="text-muted-foreground">{route.weight_kg.toFixed(1)}kg / {route.vehicle.capacity_kg}kg</div>
                               </div>
                             </div>
+                            
+                            {/* New Region & Starting Package Info */}
+                            {(route.starting_package || route.allowed_regions) && (
+                              <div className="flex flex-wrap gap-2 mb-2 pb-2 border-b text-xs">
+                                {route.starting_package && (
+                                  <div className="bg-primary/10 px-2 py-1 rounded">
+                                    <span className="text-muted-foreground">First: </span>
+                                    <span className="font-medium">{route.starting_package}</span>
+                                  </div>
+                                )}
+                                {route.allowed_regions && (
+                                  <div className="bg-blue-500/10 px-2 py-1 rounded">
+                                    <span className="text-muted-foreground">Regions: </span>
+                                    <span className="font-medium">{route.allowed_regions.join(', ')}</span>
+                                  </div>
+                                )}
+                                {route.efficiency && (
+                                  <div className="bg-green-500/10 px-2 py-1 rounded">
+                                    <span className="text-muted-foreground">Eff: </span>
+                                    <span className="font-medium text-green-600">{route.efficiency.toFixed(2)} del/km</span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                             
                             <ScrollArea className="max-h-[300px]">
                               <Table>

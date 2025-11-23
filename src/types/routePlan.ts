@@ -34,8 +34,11 @@ export interface VehicleInfo {
 
 export interface RouteResult {
   route_id: string;
-  time_bucket: number;
-  time_bucket_label: string;
+  route_number?: number;
+  starting_package?: string;
+  allowed_regions?: string[];
+  time_bucket?: number;
+  time_bucket_label?: string;
   vehicle: VehicleInfo;
   polyline: [number, number][];
   visits: RouteOrder[];
@@ -45,6 +48,7 @@ export interface RouteResult {
   co2_kg: number;
   weight_kg: number;
   deliveries_count: number;
+  efficiency?: number;
 }
 
 export interface RoutePlanSummary {
@@ -55,7 +59,9 @@ export interface RoutePlanSummary {
   total_time_minutes: number;
   total_co2_kg: number;
   co2_saved_kg: number;
-  time_buckets_used: string[];
+  average_efficiency?: number;
+  optimization_mode?: string;
+  time_buckets_used?: string[];
 }
 
 export interface RoutePlanResult {
