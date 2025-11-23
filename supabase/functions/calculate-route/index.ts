@@ -261,67 +261,46 @@ serve(async (req) => {
       return timeToMinutes(a.window_start) - timeToMinutes(b.window_start);
     });
 
-    const allRouteResults = [];
-    let routeNumber = 0;
-
-    console.log('\n--- Processing URGENT deliveries first ---');
+    console.log('\n--- Processing FIRST urgent/closest delivery ---');
     
-    while (allPackages.some(p => !p.delivered)) {
-      const nextPackage = allPackages.find(p => !p.delivered);
-      if (!nextPackage) break;
+    // Find first undelivered package (already sorted by urgent first, then by time)
+    const nextPackage = allPackages.find(p => !p.delivered);
+    if (!nextPackage) {
+      throw new Error('No packages to deliver');
+    }
 
-      routeNumber++;
-      const isUrgent = nextPackage.priority.toLowerCase() === 'urgent' || nextPackage.priority.toLowerCase() === 'express';
+    const isUrgent = nextPackage.priority.toLowerCase() === 'urgent' || nextPackage.priority.toLowerCase() === 'express';
+    
+    console.log(`\nStarting from ${isUrgent ? 'URGENT' : 'standard'} package ${nextPackage.orderId}`);
+    console.log(`  Location: ${nextPackage.address}`);
+    console.log(`  Time window: ${nextPackage.window_start} - ${nextPackage.window_end}`);
+    console.log(`  Weight: ${nextPackage.weight_kg}kg`);
       
-      console.log(`\nRoute #${routeNumber}: Starting from ${isUrgent ? 'URGENT' : 'standard'} package ${nextPackage.orderId}`);
-      console.log(`  Location: ${nextPackage.address}`);
-      console.log(`  Time window: ${nextPackage.window_start} - ${nextPackage.window_end}`);
-      console.log(`  Weight: ${nextPackage.weight_kg}kg`);
-      
-      console.log(`  Comparing vehicle types:`);
-      const bestCandidate = compareVehicleRoutes(nextPackage, allPackages, origin);
-      
-      console.log(`  ✓ Selected: ${bestCandidate.vehicleConfig.type.toUpperCase()}`);
-      console.log(`  ✓ Deliveries: ${bestCandidate.metrics.deliveryCount}`);
-      console.log(`  ✓ Total distance: ${bestCandidate.metrics.totalKm.toFixed(2)}km`);
-      console.log(`  ✓ Efficiency: ${bestCandidate.metrics.kmPerDelivery.toFixed(2)}km per delivery`);
+    console.log(`  Comparing vehicle types:`);
+    const bestCandidate = compareVehicleRoutes(nextPackage, allPackages, origin);
+    
+    console.log(`  ✓ Selected: ${bestCandidate.vehicleConfig.type.toUpperCase()}`);
+    console.log(`  ✓ Deliveries: ${bestCandidate.metrics.deliveryCount}`);
+    console.log(`  ✓ Total distance: ${bestCandidate.metrics.totalKm.toFixed(2)}km`);
+    console.log(`  ✓ Efficiency: ${bestCandidate.metrics.kmPerDelivery.toFixed(2)}km per delivery`);
 
-      // Mark packages as delivered in the main array
-      for (const pkg of bestCandidate.route) {
-        const original = allPackages.find(p => p.orderId === pkg.orderId);
-        if (original) original.delivered = true;
-      }
+    // Build route for Mapbox
+    const routeCoordinates = [
+      origin,
+      ...bestCandidate.route.map(p => p.coordinates),
+      origin
+    ];
 
-      // Build route for Mapbox
-      const routeCoordinates = [
-        origin,
-        ...bestCandidate.route.map(p => p.coordinates),
-        origin
-      ];
+    let route;
+    if (routeCoordinates.length <= 25) {
+      const coordinatesString = routeCoordinates.map((c: [number, number]) => `${c[0]},${c[1]}`).join(';');
+      const directionsUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordinatesString}?geometries=geojson&access_token=${MAPBOX_TOKEN}`;
 
-      let route;
-      if (routeCoordinates.length <= 25) {
-        const coordinatesString = routeCoordinates.map((c: [number, number]) => `${c[0]},${c[1]}`).join(';');
-        const directionsUrl = `https://api.mapbox.com/directions/v5/mapbox/driving/${coordinatesString}?geometries=geojson&access_token=${MAPBOX_TOKEN}`;
+      const response = await fetch(directionsUrl);
+      const data = await response.json();
 
-        const response = await fetch(directionsUrl);
-        const data = await response.json();
-
-        if (!data.routes || data.routes.length === 0) {
-          console.log(`  Using simplified geometry (Mapbox returned no routes)`);
-          route = {
-            geometry: {
-              type: 'LineString',
-              coordinates: routeCoordinates
-            },
-            distance: bestCandidate.metrics.totalKm * 1000,
-            duration: (bestCandidate.metrics.totalKm / AVERAGE_SPEED_KMH) * 3600
-          };
-        } else {
-          route = data.routes[0];
-        }
-      } else {
-        console.log(`  Using simplified geometry (${routeCoordinates.length} waypoints exceeds Mapbox limit)`);
+      if (!data.routes || data.routes.length === 0) {
+        console.log(`  Using simplified geometry (Mapbox returned no routes)`);
         route = {
           geometry: {
             type: 'LineString',
@@ -330,112 +309,117 @@ serve(async (req) => {
           distance: bestCandidate.metrics.totalKm * 1000,
           duration: (bestCandidate.metrics.totalKm / AVERAGE_SPEED_KMH) * 3600
         };
+      } else {
+        route = data.routes[0];
       }
-
-      // Find matching vehicle from database
-      const dbVehicle = vehicles.find(v => v.type === bestCandidate.vehicleConfig.type) || vehicles[0];
-      const totalWeight = bestCandidate.route.reduce((sum, p) => sum + p.weight_kg, 0);
-      const totalCO2 = bestCandidate.metrics.totalKm * bestCandidate.vehicleConfig.co2_per_km;
-
-      // Save to database
-      const { data: routeData, error: routeError } = await supabase
-        .from('routes')
-        .insert({
-          vehicle_id: dbVehicle.id,
-          total_distance_km: bestCandidate.metrics.totalKm,
-          total_co2_kg: totalCO2,
-          total_weight_kg: totalWeight,
-          status: 'pending'
-        })
-        .select()
-        .single();
-
-      if (routeError) {
-        console.error('Error saving route:', routeError);
-        throw routeError;
-      }
-
-      // Save deliveries
-      const deliveryRecords = bestCandidate.route.map((pkg, idx) => ({
-        route_id: routeData.id,
-        order_id: pkg.orderId,
-        address: pkg.address,
-        latitude: pkg.coordinates[1],
-        longitude: pkg.coordinates[0],
-        weight_kg: pkg.weight_kg,
-        priority: pkg.priority,
-        window_start: pkg.window_start,
-        window_end: pkg.window_end,
-        zone_name: pkg.zone_name,
-        sequence_number: idx + 1
-      }));
-
-      const { error: deliveriesError } = await supabase
-        .from('deliveries')
-        .insert(deliveryRecords);
-
-      if (deliveriesError) {
-        console.error('Error saving deliveries:', deliveriesError);
-        throw deliveriesError;
-      }
-
-      // Build visits array with sequence information
-      const visits = bestCandidate.route.map((pkg, idx) => ({
-        orderId: pkg.orderId,
-        address: pkg.address,
-        coordinates: pkg.coordinates,
-        weight_kg: pkg.weight_kg,
-        priority: pkg.priority,
-        window_start: pkg.window_start,
-        window_end: pkg.window_end,
-        zone_name: pkg.zone_name,
-        sequence: idx + 1,
-        service_duration_minutes: pkg.service_duration_minutes || 5
-      }));
-
-      allRouteResults.push({
-        route_id: routeData.id,
-        vehicle: dbVehicle,
-        vehicle_type: bestCandidate.vehicleConfig.type,
-        polyline: route.geometry.coordinates,
-        visits: visits,
-        distance_km: bestCandidate.metrics.totalKm,
-        time_minutes: (bestCandidate.metrics.totalKm / AVERAGE_SPEED_KMH) * 60,
-        co2_kg: totalCO2,
-        weight_kg: totalWeight,
-        deliveries_count: bestCandidate.metrics.deliveryCount,
-        km_per_delivery: bestCandidate.metrics.kmPerDelivery,
-        packages: bestCandidate.route.map(p => p.orderId),
-        time_window_summary: `${nextPackage.window_start} - ${nextPackage.window_end}`,
-        is_urgent: isUrgent
-      });
+    } else {
+      console.log(`  Using simplified geometry (${routeCoordinates.length} waypoints exceeds Mapbox limit)`);
+      route = {
+        geometry: {
+          type: 'LineString',
+          coordinates: routeCoordinates
+        },
+        distance: bestCandidate.metrics.totalKm * 1000,
+        duration: (bestCandidate.metrics.totalKm / AVERAGE_SPEED_KMH) * 3600
+      };
     }
 
-    // Calculate totals
-    const totalCO2 = allRouteResults.reduce((sum, r) => sum + r.co2_kg, 0);
-    const totalDistance = allRouteResults.reduce((sum, r) => sum + r.distance_km, 0);
-    const totalDeliveries = allRouteResults.reduce((sum, r) => sum + r.deliveries_count, 0);
-    const worstCaseCO2 = totalDistance * 0.28;
-    const co2Saved = worstCaseCO2 - totalCO2;
+    // Find matching vehicle from database
+    const dbVehicle = vehicles.find(v => v.type === bestCandidate.vehicleConfig.type) || vehicles[0];
+    const totalWeight = bestCandidate.route.reduce((sum, p) => sum + p.weight_kg, 0);
+    const totalCO2 = bestCandidate.metrics.totalKm * bestCandidate.vehicleConfig.co2_per_km;
 
-    console.log('\n=== Optimization Complete ===');
-    console.log(`✓ Created ${allRouteResults.length} optimized routes`);
-    console.log(`✓ Delivered ${totalDeliveries}/${deliveries.length} packages`);
-    console.log(`✓ Total distance: ${totalDistance.toFixed(2)}km`);
-    console.log(`✓ CO2 emissions: ${totalCO2.toFixed(2)}kg (saved ${co2Saved.toFixed(2)}kg vs all trucks)`);
-    console.log(`✓ Average efficiency: ${(totalDistance / totalDeliveries).toFixed(2)}km per delivery`);
+    // Save to database
+    const { data: routeData, error: routeError } = await supabase
+      .from('routes')
+      .insert({
+        vehicle_id: dbVehicle.id,
+        total_distance_km: bestCandidate.metrics.totalKm,
+        total_co2_kg: totalCO2,
+        total_weight_kg: totalWeight,
+        status: 'pending'
+      })
+      .select()
+      .single();
+
+    if (routeError) {
+      console.error('Error saving route:', routeError);
+      throw routeError;
+    }
+
+    // Save deliveries
+    const deliveryRecords = bestCandidate.route.map((pkg, idx) => ({
+      route_id: routeData.id,
+      order_id: pkg.orderId,
+      address: pkg.address,
+      latitude: pkg.coordinates[1],
+      longitude: pkg.coordinates[0],
+      weight_kg: pkg.weight_kg,
+      priority: pkg.priority,
+      window_start: pkg.window_start,
+      window_end: pkg.window_end,
+      zone_name: pkg.zone_name,
+      sequence_number: idx + 1
+    }));
+
+    const { error: deliveriesError } = await supabase
+      .from('deliveries')
+      .insert(deliveryRecords);
+
+    if (deliveriesError) {
+      console.error('Error saving deliveries:', deliveriesError);
+      throw deliveriesError;
+    }
+
+    // Build visits array with sequence information
+    const visits = bestCandidate.route.map((pkg, idx) => ({
+      orderId: pkg.orderId,
+      address: pkg.address,
+      coordinates: pkg.coordinates,
+      weight_kg: pkg.weight_kg,
+      priority: pkg.priority,
+      window_start: pkg.window_start,
+      window_end: pkg.window_end,
+      zone_name: pkg.zone_name,
+      sequence: idx + 1,
+      service_duration_minutes: pkg.service_duration_minutes || 5
+    }));
+
+    const singleRoute = {
+      route_id: routeData.id,
+      vehicle: dbVehicle,
+      vehicle_type: bestCandidate.vehicleConfig.type,
+      polyline: route.geometry.coordinates,
+      visits: visits,
+      distance_km: bestCandidate.metrics.totalKm,
+      time_minutes: (bestCandidate.metrics.totalKm / AVERAGE_SPEED_KMH) * 60,
+      co2_kg: totalCO2,
+      weight_kg: totalWeight,
+      deliveries_count: bestCandidate.metrics.deliveryCount,
+      km_per_delivery: bestCandidate.metrics.kmPerDelivery,
+      packages: bestCandidate.route.map(p => p.orderId),
+      time_window_summary: `${nextPackage.window_start} - ${nextPackage.window_end}`,
+      is_urgent: isUrgent
+    };
+
+    console.log('\n=== Single Route Optimization Complete ===');
+    console.log(`✓ Created 1 route with ${bestCandidate.metrics.deliveryCount} deliveries`);
+    console.log(`✓ Vehicle: ${bestCandidate.vehicleConfig.type.toUpperCase()}`);
+    console.log(`✓ Distance: ${bestCandidate.metrics.totalKm.toFixed(2)}km`);
+    console.log(`✓ CO2 emissions: ${totalCO2.toFixed(2)}kg`);
+    console.log(`✓ Efficiency: ${bestCandidate.metrics.kmPerDelivery.toFixed(2)}km per delivery`);
 
     return new Response(JSON.stringify({
       success: true,
-      routes: allRouteResults,
+      routes: [singleRoute],
       summary: {
-        total_routes: allRouteResults.length,
-        total_deliveries: totalDeliveries,
-        total_distance_km: totalDistance,
-        total_time_minutes: (totalDistance / AVERAGE_SPEED_KMH) * 60,
+        total_routes: 1,
+        total_deliveries: bestCandidate.metrics.deliveryCount,
+        total_distance_km: bestCandidate.metrics.totalKm,
+        total_time_minutes: (bestCandidate.metrics.totalKm / AVERAGE_SPEED_KMH) * 60,
         total_co2_kg: totalCO2,
-        co2_saved_kg: co2Saved,
-        avg_km_per_delivery: totalDistance / totalDeliveries
+        co2_saved_kg: (bestCandidate.metrics.totalKm * 0.28) - totalCO2,
+        avg_km_per_delivery: bestCandidate.metrics.kmPerDelivery
       }
     }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }
