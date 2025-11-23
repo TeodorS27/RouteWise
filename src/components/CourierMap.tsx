@@ -680,7 +680,7 @@ export const CourierMap = () => {
                           </div>
                           <div className="p-2 bg-muted/30 rounded">
                             <span className="text-muted-foreground block mb-1">Windows</span>
-                            <p className="font-semibold text-base">{routeMetrics.summary.time_buckets_used.length}</p>
+                            <p className="font-semibold text-base">{routeMetrics.summary.time_buckets_used?.length || 0}</p>
                           </div>
                         </div>
 
@@ -701,76 +701,76 @@ export const CourierMap = () => {
                                       {routeIndex + 1}
                                     </div>
                                     <div>
-                                      <div className="font-medium text-sm">{route.vehicle.name}</div>
-                                      <div className="text-xs text-muted-foreground">{route.time_bucket_label}</div>
+                                      <div className="font-medium text-sm">{route.vehicle?.name || 'Unknown Vehicle'}</div>
+                                      <div className="text-xs text-muted-foreground">{route.time_bucket_label || 'N/A'}</div>
                                     </div>
                                   </div>
                                   <div className="text-right text-xs space-y-1">
-                                    <div className="font-medium">{route.deliveries_count} stops</div>
-                                    <div className="text-muted-foreground">{route.weight_kg.toFixed(1)}kg / {route.vehicle.capacity_kg}kg</div>
+                                    <div className="font-medium">{route.deliveries_count || 0} stops</div>
+                                    <div className="text-muted-foreground">{route.weight_kg?.toFixed(1) || '0'}kg / {route.vehicle?.capacity_kg || 0}kg</div>
                                   </div>
                                 </div>
 
-                                {/* Delivery Stops */}
-                                <div className="space-y-2">
-                                  <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                                    <MapPin className="h-3 w-3" />
-                                    <span>Delivery Stops</span>
-                                  </div>
-                                  <div className="max-h-[150px] overflow-y-auto border rounded-md">
-                                    <div className="p-2 space-y-1">
-                                      {route.visits.map((visit: any, idx: number) => (
-                                        <div 
-                                          key={idx}
-                                          className="flex items-center justify-between p-2 hover:bg-muted/50 rounded text-xs"
-                                        >
-                                          <div className="flex items-center gap-2 flex-1 min-w-0">
-                                            <span className="font-medium text-muted-foreground shrink-0">#{visit.sequence}</span>
-                                            <span className="font-medium truncate">{visit.orderId}</span>
-                                            <span className="text-muted-foreground truncate">{visit.address.split(',')[0]}</span>
-                                          </div>
-                                          <div className="flex items-center gap-2 shrink-0">
-                                            <Badge variant={visit.priority === 'express' ? 'destructive' : 'secondary'} className="text-xs">
-                                              {visit.priority}
-                                            </Badge>
-                                            <span className="text-muted-foreground">{visit.weight_kg.toFixed(1)}kg</span>
-                                          </div>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                </div>
+                                 {/* Delivery Stops */}
+                                 <div className="space-y-2">
+                                   <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                                     <MapPin className="h-3 w-3" />
+                                     <span>Delivery Stops</span>
+                                   </div>
+                                   <div className="max-h-[150px] overflow-y-auto border rounded-md">
+                                     <div className="p-2 space-y-1">
+                                       {route.visits && Array.isArray(route.visits) ? route.visits.map((visit: any, idx: number) => (
+                                         <div 
+                                           key={idx}
+                                           className="flex items-center justify-between p-2 hover:bg-muted/50 rounded text-xs"
+                                         >
+                                           <div className="flex items-center gap-2 flex-1 min-w-0">
+                                             <span className="font-medium text-muted-foreground shrink-0">#{visit.sequence}</span>
+                                             <span className="font-medium truncate">{visit.orderId}</span>
+                                             <span className="text-muted-foreground truncate">{visit.address.split(',')[0]}</span>
+                                           </div>
+                                           <div className="flex items-center gap-2 shrink-0">
+                                             <Badge variant={visit.priority === 'express' ? 'destructive' : 'secondary'} className="text-xs">
+                                               {visit.priority}
+                                             </Badge>
+                                             <span className="text-muted-foreground">{visit.weight_kg.toFixed(1)}kg</span>
+                                           </div>
+                                         </div>
+                                       )) : <p className="p-2 text-xs text-muted-foreground">No visits data</p>}
+                                     </div>
+                                   </div>
+                                 </div>
 
-                                {/* Route Segments */}
-                                <div className="space-y-2">
-                                  <div className="text-xs font-medium text-muted-foreground">Route Segments</div>
-                                  <div className="max-h-[150px] overflow-y-auto border rounded-md">
-                                    <Table>
-                                      <TableHeader className="sticky top-0 bg-background z-10">
-                                        <TableRow>
-                                          <TableHead className="text-xs h-6 py-1">#</TableHead>
-                                          <TableHead className="text-xs h-6 py-1">From → To</TableHead>
-                                          <TableHead className="text-xs h-6 py-1">Dist</TableHead>
-                                          <TableHead className="text-xs h-6 py-1">Time</TableHead>
-                                          <TableHead className="text-xs h-6 py-1">CO₂</TableHead>
-                                        </TableRow>
-                                      </TableHeader>
-                                      <TableBody>
-                                        {route.segments.map((seg) => (
-                                          <TableRow key={seg.segment_number}>
-                                            <TableCell className="text-xs py-1 font-medium">{seg.segment_number}</TableCell>
-                                            <TableCell className="text-xs py-1 max-w-[200px] truncate">
-                                              {seg.from_address.split(',')[0]} → {seg.to_address.split(',')[0]}
-                                            </TableCell>
-                                            <TableCell className="text-xs py-1">{seg.distance_km.toFixed(1)}km</TableCell>
-                                            <TableCell className="text-xs py-1">{seg.time_minutes.toFixed(0)}m</TableCell>
-                                            <TableCell className="text-xs py-1 text-green-600">{seg.co2_kg.toFixed(2)}kg</TableCell>
-                                          </TableRow>
-                                        ))}
-                                      </TableBody>
-                                    </Table>
-                                  </div>
-                                </div>
+                                 {/* Route Segments */}
+                                 <div className="space-y-2">
+                                   <div className="text-xs font-medium text-muted-foreground">Route Segments</div>
+                                   <div className="max-h-[150px] overflow-y-auto border rounded-md">
+                                     <Table>
+                                       <TableHeader className="sticky top-0 bg-background z-10">
+                                         <TableRow>
+                                           <TableHead className="text-xs h-6 py-1">#</TableHead>
+                                           <TableHead className="text-xs h-6 py-1">From → To</TableHead>
+                                           <TableHead className="text-xs h-6 py-1">Dist</TableHead>
+                                           <TableHead className="text-xs h-6 py-1">Time</TableHead>
+                                           <TableHead className="text-xs h-6 py-1">CO₂</TableHead>
+                                         </TableRow>
+                                       </TableHeader>
+                                       <TableBody>
+                                         {route.segments && Array.isArray(route.segments) ? route.segments.map((seg) => (
+                                           <TableRow key={seg.segment_number}>
+                                             <TableCell className="text-xs py-1 font-medium">{seg.segment_number}</TableCell>
+                                             <TableCell className="text-xs py-1 max-w-[200px] truncate">
+                                               {seg.from_address.split(',')[0]} → {seg.to_address.split(',')[0]}
+                                             </TableCell>
+                                             <TableCell className="text-xs py-1">{seg.distance_km.toFixed(1)}km</TableCell>
+                                             <TableCell className="text-xs py-1">{seg.time_minutes.toFixed(0)}m</TableCell>
+                                             <TableCell className="text-xs py-1 text-green-600">{seg.co2_kg.toFixed(2)}kg</TableCell>
+                                           </TableRow>
+                                         )) : <TableRow><TableCell colSpan={5} className="text-xs text-muted-foreground text-center py-2">No segments data</TableCell></TableRow>}
+                                       </TableBody>
+                                     </Table>
+                                   </div>
+                                 </div>
                               </div>
                             </Card>
                           );
