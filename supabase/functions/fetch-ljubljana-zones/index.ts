@@ -54,17 +54,16 @@ serve(async (req) => {
     console.log('Fetching Ljubljana zone boundaries from OpenStreetMap...');
     
     // Overpass API query for Ljubljana area and its subdivisions
+    // Using relation search for Ljubljana city and its districts
     const overpassQuery = `
 [out:json][timeout:90];
 // Get Ljubljana city area
 area["name"="Ljubljana"]["boundary"="administrative"]["admin_level"="8"]->.a;
-// Get all district relations within Ljubljana, including Sostro
+// Get all district relations within Ljubljana
 (
-  relation(area.a)["boundary"="administrative"]["name"];
-  relation(area.a)["place"="suburb"]["name"];
+  relation(area.a)["boundary"="administrative"];
+  relation(area.a)["place"="suburb"];
   relation(area.a)["name"~"Četrtna skupnost"];
-  relation(area.a)["name"="Četrtna skupnost Sostro"];
-  relation["name"~"Sostro"]["admin_level"](area.a);
 );
 out geom;
     `.trim();
@@ -139,80 +138,56 @@ out geom;
         const cleanName = name.replace('Četrtna skupnost ', '');
         const id = zoneNameMap[name] || zoneNameMap[cleanName] || cleanName.toLowerCase().replace(/\s+/g, '-');
         
-        // Extract coordinates - treat disconnected outer members as separate polygons
-        let coordinates: number[][][][] | number[][][] = [];
-        let geometryType: 'Polygon' | 'MultiPolygon' = 'Polygon';
+        // Extract coordinates from geometry - get ALL points without simplification
+        let coordinates: number[][][] = [];
         
         if (zone.members) {
           const outerMembers = zone.members.filter(m => m.role === 'outer' && m.geometry);
           if (outerMembers.length > 0) {
-            // Each outer member is a separate polygon part
-            // This correctly handles zones with disconnected pieces
-            const polygons: number[][][][] = [];
-            
+            // CRITICAL FIX: Concatenate ALL outer members into a SINGLE ring
+            const allPoints: number[][] = [];
             outerMembers.forEach(member => {
-              if (member.geometry && member.geometry.length > 0) {
-                const points = member.geometry.map(point => [point.lon, point.lat]);
-                
-                // Close the polygon
-                if (points.length > 2 &&
-                    (points[0][0] !== points[points.length - 1][0] || 
-                     points[0][1] !== points[points.length - 1][1])) {
-                  points.push([...points[0]]);
-                }
-                
-                // Ensure counter-clockwise winding for proper fills
-                if (points.length > 2) {
-                  const ring = ensureCounterClockwise(points);
-                  polygons.push([ring]);
-                }
+              if (member.geometry) {
+                member.geometry.forEach(point => {
+                  allPoints.push([point.lon, point.lat]);
+                });
               }
             });
             
-            if (polygons.length === 1) {
-              coordinates = polygons[0] as number[][][];
-              geometryType = 'Polygon';
-            } else if (polygons.length > 1) {
-              coordinates = polygons as number[][][][];
-              geometryType = 'MultiPolygon';
+            // Close the polygon by ensuring first point = last point
+            if (allPoints.length > 0 && 
+                (allPoints[0][0] !== allPoints[allPoints.length - 1][0] || 
+                 allPoints[0][1] !== allPoints[allPoints.length - 1][1])) {
+              allPoints.push([...allPoints[0]]);
             }
+            
+            // CRITICAL: Ensure counter-clockwise winding for GeoJSON (required for fill)
+            const ring = ensureCounterClockwise(allPoints);
+            coordinates = [ring];
           }
         } else if (zone.geometry) {
-          // Direct geometry - single polygon
+          // Direct geometry - include all points
           const points = zone.geometry.map(point => [point.lon, point.lat]);
           
           // Close the polygon
-          if (points.length > 2 &&
+          if (points.length > 0 && 
               (points[0][0] !== points[points.length - 1][0] || 
                points[0][1] !== points[points.length - 1][1])) {
             points.push([...points[0]]);
           }
           
+          // CRITICAL: Ensure counter-clockwise winding for GeoJSON (required for fill)
           const ring = ensureCounterClockwise(points);
-          coordinates = [ring] as number[][][];
-          geometryType = 'Polygon';
+          coordinates = [ring];
         }
         
-        // Calculate total points
-        let pointCount = 0;
-        let partCount = 0;
-        if (geometryType === 'MultiPolygon') {
-          const multi = coordinates as number[][][][];
-          pointCount = multi.reduce((sum, poly) => 
-            sum + poly.reduce((s, ring) => s + ring.length, 0), 0);
-          partCount = multi.length;
-        } else {
-          pointCount = (coordinates as number[][][]).reduce((sum, ring) => sum + ring.length, 0);
-          partCount = 1;
-        }
-        
-        console.log(`Zone ${name}: ${pointCount} points (${geometryType}, ${partCount} parts)`);
+        const pointCount = coordinates.reduce((sum, ring) => sum + ring.length, 0);
+        console.log(`Zone ${name}: ${pointCount} points`);
         
         return {
           id,
           name: name,
           coordinates,
-          geometryType,
           osmId: zone.id,
           pointCount,
         };

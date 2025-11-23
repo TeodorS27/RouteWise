@@ -41,8 +41,7 @@ interface CourierPosition {
 interface Zone {
   id: string;
   name: string;
-  coordinates: number[][][] | number[][][][];
-  geometryType?: 'Polygon' | 'MultiPolygon';
+  coordinates: number[][][];
 }
 
 interface Vehicle {
@@ -104,9 +103,19 @@ const LJUBLJANA_ZONE_NAMES = [
   'Sostro', 'Dravlje', 'Šmarna gora', 'Šentvid'
 ];
 
-// ALWAYS use local data - OSM data causes geometry issues
+// Try to load zones from OSM data first, fall back to local data
 const getZones = (): Zone[] => {
-  console.log('Using local zone data (OSM disabled due to geometry issues)');
+  try {
+    const osmZones = localStorage.getItem('ljubljanaZonesOSM');
+    if (osmZones) {
+      const parsed = JSON.parse(osmZones);
+      console.log('Using OpenStreetMap zone data');
+      return parsed;
+    }
+  } catch (error) {
+    console.error('Error loading OSM zones:', error);
+  }
+  console.log('Using local approximate zone data');
   return ljubljanaZones;
 };
 
@@ -329,46 +338,55 @@ export const CourierMap = () => {
       const fetchedZones = await fetchLjubljanaZones();
       
       fetchedZones.forEach((zone, index) => {
-        if (!zone.coordinates || zone.coordinates.length === 0) return;
+        if (zone.coordinates.length === 0 || zone.coordinates[0].length === 0) return;
         
-        const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
-        console.log(`Rendering zone ${zone.name}`);
+        console.log(`Rendering zone ${zone.name} with ${zone.coordinates[0].length} points`);
         
-        // All local zones are simple Polygons - render directly
+        // Use proper multi-polygon with MAXIMUM precision
+        // Force Mapbox to use EVERY coordinate point
         map.current!.addSource(`zone-${zone.id}`, {
           type: 'geojson',
           data: {
             type: 'Feature',
-            properties: { name: zone.name, id: zone.id },
+            properties: { 
+              name: zone.name,
+              id: zone.id
+            },
             geometry: {
               type: 'Polygon',
-              coordinates: zone.coordinates as number[][][]
+              coordinates: zone.coordinates
             }
           },
+          // CRITICAL: Maximum precision, zero simplification
           tolerance: 0,
           buffer: 0,
-          maxzoom: 24
+          lineMetrics: true,
+          maxzoom: 24, // Maximum zoom level for highest precision
+          generateId: true
         });
-        
-        // Fill
+
+        const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
+
+        // Zone fill with distinct color
         map.current!.addLayer({
           id: `zone-fill-${zone.id}`,
           type: 'fill',
           source: `zone-${zone.id}`,
           paint: {
             'fill-color': zoneColor,
-            'fill-opacity': 0.3
+            'fill-opacity': 0.3,
+            'fill-antialias': false // Disable antialiasing for sharper edges
           }
         });
-        
-        // Border
+
+        // Zone border - sharp, angular lines
         map.current!.addLayer({
           id: `zone-border-${zone.id}`,
           type: 'line',
           source: `zone-${zone.id}`,
           layout: {
-            'line-join': 'miter',
-            'line-cap': 'butt'
+            'line-join': 'miter', // Sharp corners, not rounded
+            'line-cap': 'butt'    // Square ends, not rounded
           },
           paint: {
             'line-color': zoneColor,
@@ -376,9 +394,9 @@ export const CourierMap = () => {
             'line-opacity': 1
           }
         });
-        
-        // Label
-        const center = turf.center(turf.polygon(zone.coordinates as number[][][]));
+
+        // Add zone label ONLY (not affecting shape)
+        const center = turf.center(turf.polygon(zone.coordinates));
         new mapboxgl.Marker({ 
           element: createZoneLabel(zone.name, zoneColor),
           anchor: 'center'
@@ -432,23 +450,12 @@ export const CourierMap = () => {
     try {
       // Load zone boundaries from OpenStreetMap if available, otherwise use local data
       const loadedZones = getZones();
-      
-      // CRITICAL: Always add Sostro from local data (OSM doesn't return it)
-      const sostroFromLocal = ljubljanaZones.find(z => z.id === 'sostro');
-      const hasSostro = loadedZones.some(z => z.id === 'sostro');
-      
-      let finalZones = [...loadedZones];
-      if (!hasSostro && sostroFromLocal) {
-        finalZones.push(sostroFromLocal);
-        console.log('Added Sostro from local data');
-      }
-      
-      setZones(finalZones);
+      setZones(loadedZones);
       
       // Check if we're using OSM data
       const usingOSM = localStorage.getItem('ljubljanaZonesOSM') !== null;
-      toast.success(`Loaded ${finalZones.length} district boundaries ${usingOSM ? 'from OpenStreetMap' : '(approximate)'}`);
-      return finalZones;
+      toast.success(`Loaded ${loadedZones.length} district boundaries ${usingOSM ? 'from OpenStreetMap' : '(approximate)'}`);
+      return loadedZones;
     } catch (error) {
       console.error('Failed to load zones:', error);
       toast.error('Failed to load zone boundaries');
@@ -533,31 +540,11 @@ export const CourierMap = () => {
         let foundZone: string | null = null;
         
         for (const zone of zones) {
-          if (!zone.coordinates || zone.coordinates.length === 0) continue;
-          
-          try {
-            let isInZone = false;
-            
-            if (zone.geometryType === 'MultiPolygon') {
-              const multiCoords = zone.coordinates as number[][][][];
-              for (const polyCoords of multiCoords) {
-                const polygon = turf.polygon(polyCoords);
-                if (turf.booleanPointInPolygon(point, polygon)) {
-                  isInZone = true;
-                  break;
-                }
-              }
-            } else {
-              const polygon = turf.polygon(zone.coordinates as number[][][]);
-              isInZone = turf.booleanPointInPolygon(point, polygon);
-            }
-            
-            if (isInZone) {
-              foundZone = zone.name;
-              break;
-            }
-          } catch (e) {
-            console.error(`Error checking zone ${zone.name}:`, e);
+          if (zone.coordinates.length === 0 || zone.coordinates[0].length === 0) continue;
+          const polygon = turf.polygon(zone.coordinates);
+          if (turf.booleanPointInPolygon(point, polygon)) {
+            foundZone = zone.name;
+            break;
           }
         }
         
