@@ -256,14 +256,20 @@ serve(async (req) => {
   }
 
   try {
-    const { deliveries } = await req.json();
+    const { deliveries, timeWindow } = await req.json();
     const MAPBOX_TOKEN = Deno.env.get('MAPBOX_API_KEY');
 
     if (!MAPBOX_TOKEN) {
       throw new Error('MAPBOX_API_KEY not configured');
     }
 
-    console.log('Auto-optimizing', deliveries.length, 'deliveries with reverse-planning algorithm');
+    // Parse time window (e.g., "08:00-10:00")
+    const [startTimeStr, endTimeStr] = timeWindow.split('-');
+    const windowStartMinutes = timeToMinutes(startTimeStr);
+    const windowEndMinutes = timeToMinutes(endTimeStr);
+    const windowDurationMinutes = windowEndMinutes - windowStartMinutes;
+    
+    console.log(`Auto-optimizing ${deliveries.length} deliveries for window ${timeWindow} (${windowDurationMinutes} minutes)`);
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -282,31 +288,35 @@ serve(async (req) => {
     const allRoutes = [];
     let availablePackages = [...deliveries];
     let lastRouteAngle = -1;
-    let currentTime = 8 * 60; // 8:00 AM
     let routeCount = 0;
-    const maxRoutes = Math.ceil(deliveries.length / 5); // Safety limit
+    let vehicleIndex = 0;
 
-    while (availablePackages.length > 0 && routeCount < maxRoutes) {
-      console.log(`\nRoute ${routeCount + 1}: ${availablePackages.length} packages remaining`);
+    while (availablePackages.length > 0 && vehicleIndex < vehicles.length) {
+      const currentVehicle = vehicles[vehicleIndex];
+      console.log(`\nRoute ${routeCount + 1} (Vehicle: ${currentVehicle.name}): ${availablePackages.length} packages remaining`);
       
-      const finalDestination = selectFinalDestination(availablePackages, lastRouteAngle, currentTime);
+      const finalDestination = selectFinalDestination(availablePackages, lastRouteAngle, windowStartMinutes);
       
       if (!finalDestination) {
-        console.log('No more reachable packages');
-        break;
+        console.log('No more reachable packages in this sector');
+        vehicleIndex++;
+        if (vehicleIndex >= vehicles.length) {
+          // Reset to first vehicle and try different sector
+          vehicleIndex = 0;
+          lastRouteAngle = (lastRouteAngle + 90) % 360;
+        }
+        continue;
       }
       
       console.log(`  Final destination: ${finalDestination.address} (${finalDestination.priority})`);
       
-      const vehicleCapacity = Math.max(...vehicles.map(v => v.capacity_kg));
-      const routeStops = buildRouteBackwards(finalDestination, availablePackages, currentTime, vehicleCapacity);
+      const routeStops = buildRouteBackwards(finalDestination, availablePackages, windowStartMinutes, currentVehicle.capacity_kg);
       
       console.log(`  Built route with ${routeStops.length} stops`);
       
-      const optimizedStops = optimizeStopOrder(routeStops, currentTime);
+      const optimizedStops = optimizeStopOrder(routeStops, windowStartMinutes);
       
       const totalWeight = optimizedStops.reduce((sum, s) => sum + s.weight_kg, 0);
-      const selectedVehicle = vehicles.find(v => v.capacity_kg >= totalWeight) || vehicles[vehicles.length - 1];
       
       const coordinates = [
         [DEPOT_LOCATION.lng, DEPOT_LOCATION.lat],
@@ -324,13 +334,24 @@ serve(async (req) => {
         );
       }
       
-      const totalCO2 = totalDistance * selectedVehicle.co2_per_km;
+      const totalCO2 = totalDistance * currentVehicle.co2_per_km;
       const totalTime = (totalDistance / AVERAGE_SPEED_KMH) * 60 + (optimizedStops.length * DELIVERY_TIME_MINUTES);
+      
+      // Check if route can be completed within time window
+      if (totalTime > windowDurationMinutes) {
+        console.log(`  Route exceeds time window (${totalTime.toFixed(0)} > ${windowDurationMinutes} minutes), moving to next vehicle`);
+        vehicleIndex++;
+        if (vehicleIndex >= vehicles.length) {
+          console.log('All vehicles exhausted for this time window');
+          break;
+        }
+        continue;
+      }
       
       const { data: routeData, error: routeError } = await supabase
         .from('routes')
         .insert({
-          vehicle_id: selectedVehicle.id,
+          vehicle_id: currentVehicle.id,
           total_distance_km: totalDistance,
           total_co2_kg: totalCO2,
           total_weight_kg: totalWeight,
@@ -363,7 +384,7 @@ serve(async (req) => {
 
       allRoutes.push({
         route_id: routeData.id,
-        vehicle: selectedVehicle,
+        vehicle: currentVehicle,
         polyline: coordinates,
         visits: optimizedStops,
         distance_km: totalDistance,
@@ -384,8 +405,13 @@ serve(async (req) => {
         p => !routeStops.some(s => s.orderId === p.orderId)
       );
       
-      currentTime += totalTime;
       routeCount++;
+      vehicleIndex++;
+      
+      // If we've used all vehicles, reset to use them again for next routes
+      if (vehicleIndex >= vehicles.length && availablePackages.length > 0) {
+        vehicleIndex = 0;
+      }
     }
 
     const totalCO2 = allRoutes.reduce((sum, r) => sum + r.co2_kg, 0);

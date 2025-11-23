@@ -225,7 +225,10 @@ export const CourierMap = () => {
         }));
 
       const { data, error } = await supabase.functions.invoke('auto-optimize-routes', {
-        body: { deliveries }
+        body: { 
+          deliveries,
+          timeWindow: selectedTimeWindow
+        }
       });
 
       console.log('Auto-optimize response:', { data, error });
