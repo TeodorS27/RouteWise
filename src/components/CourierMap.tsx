@@ -344,62 +344,66 @@ export const CourierMap = () => {
           sum + polygon.reduce((pSum, ring) => pSum + ring.length, 0), 0);
         console.log(`Rendering zone ${zone.name} with ${zone.coordinates.length} polygon(s), ${totalPoints} total points`);
         
-        // CRITICAL: Use EVERY SINGLE coordinate point with ZERO simplification
-        // NO tolerance, NO buffer, NO combining - draw EXACTLY what we receive
-        map.current!.addSource(`zone-${zone.id}`, {
-          type: 'geojson',
-          data: {
-            type: 'Feature',
-            properties: { 
-              name: zone.name,
-              id: zone.id
-            },
-            geometry: {
-              type: 'MultiPolygon',
-              coordinates: zone.coordinates
-            }
-          },
-          // ABSOLUTE ZERO SIMPLIFICATION - preserve every coordinate
-          tolerance: 0,
-          buffer: 0,
-          lineMetrics: false,
-          cluster: false,
-          clusterRadius: 0,
-          maxzoom: 24
-        });
-
         const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
 
-        // Zone fill - use EVERY point for filling
-        map.current!.addLayer({
-          id: `zone-fill-${zone.id}`,
-          type: 'fill',
-          source: `zone-${zone.id}`,
-          paint: {
-            'fill-color': zoneColor,
-            'fill-opacity': 0.3,
-            'fill-antialias': false
-          }
+        // CRITICAL: Render EACH polygon part as a COMPLETELY SEPARATE source/layer
+        // This prevents ANY connecting lines between disconnected parts
+        zone.coordinates.forEach((polygonCoords, polygonIndex) => {
+          const sourceId = `zone-${zone.id}-part${polygonIndex}`;
+          
+          // Create individual GeoJSON source for THIS polygon part ONLY
+          map.current!.addSource(sourceId, {
+            type: 'geojson',
+            data: {
+              type: 'Feature',
+              properties: { 
+                name: zone.name,
+                id: zone.id,
+                part: polygonIndex
+              },
+              geometry: {
+                type: 'Polygon',
+                coordinates: polygonCoords
+              }
+            },
+            tolerance: 0,
+            buffer: 0,
+            lineMetrics: false,
+            cluster: false,
+            clusterRadius: 0,
+            maxzoom: 24
+          });
+
+          // Fill layer for this polygon part
+          map.current!.addLayer({
+            id: `zone-fill-${zone.id}-part${polygonIndex}`,
+            type: 'fill',
+            source: sourceId,
+            paint: {
+              'fill-color': zoneColor,
+              'fill-opacity': 0.3,
+              'fill-antialias': false
+            }
+          });
+
+          // Border layer for this polygon part
+          map.current!.addLayer({
+            id: `zone-border-${zone.id}-part${polygonIndex}`,
+            type: 'line',
+            source: sourceId,
+            layout: {
+              'line-join': 'miter',
+              'line-cap': 'butt'
+            },
+            paint: {
+              'line-color': zoneColor,
+              'line-width': 2,
+              'line-opacity': 0.8
+            }
+          });
         });
 
-        // Zone border - draw EXACT boundaries with ZERO rounding
-        map.current!.addLayer({
-          id: `zone-border-${zone.id}`,
-          type: 'line',
-          source: `zone-${zone.id}`,
-          layout: {
-            'line-join': 'miter',
-            'line-cap': 'butt'
-          },
-          paint: {
-            'line-color': zoneColor,
-            'line-width': 2,
-            'line-opacity': 0.8
-          }
-        });
-
-        // Add zone label ONLY (not affecting shape)
-        // Use the first polygon of the MultiPolygon for center calculation
+        // Add zone label at center of first polygon
         const center = turf.center(turf.polygon(zone.coordinates[0]));
         new mapboxgl.Marker({ 
           element: createZoneLabel(zone.name, zoneColor),
