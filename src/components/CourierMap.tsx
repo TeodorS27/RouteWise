@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { ChevronDown, Package, Truck, TrendingUp, MapPin } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
 
 interface Order {
   orderId: string;
@@ -96,9 +97,7 @@ export const CourierMap = () => {
   const [isMapReady, setIsMapReady] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
-  const [showOrderList, setShowOrderList] = useState(false);
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
-  const [showRoutePlan, setShowRoutePlan] = useState(true);
 
   const loadOrders = async () => {
     try {
@@ -382,280 +381,293 @@ export const CourierMap = () => {
   }, []);
 
   return (
-    <div className="h-screen w-full flex flex-col bg-background">
+    <div className="h-screen w-full flex bg-background">
       {isMapReady && (
         <>
-          {/* Action Buttons */}
-          <div className="absolute top-4 left-4 z-10 flex gap-2">
-            <Button 
-              onClick={() => {
-                if (map.current) {
-                  map.current.flyTo({ 
-                    center: ORIGIN_POINT.coordinates, 
-                    zoom: 13,
-                    duration: 2000
-                  });
-                }
-              }}
-              variant="outline"
-            >
-              View Origin
-            </Button>
-            <Button 
-              onClick={optimizeSelectedOrders}
-              variant="default"
-              className="bg-primary"
-              disabled={selectedOrderIds.size === 0}
-            >
-              <TrendingUp className="h-4 w-4 mr-2" />
-              Optimize Selected ({selectedOrderIds.size})
-            </Button>
-            <Button 
-              onClick={toggleSelectAll}
-              variant="outline"
-            >
-              {selectedOrderIds.size === orders.length ? 'Deselect All' : 'Select All'}
-            </Button>
-            <Button 
-              onClick={() => {
-                stopMarkers.current.forEach(marker => marker.remove());
-                stopMarkers.current = [];
-                setRouteMetrics(null);
-                
-                for (let i = 0; i < 10; i++) {
-                  if (map.current?.getSource(`route-${i}`)) {
-                    map.current.removeLayer(`route-${i}`);
-                    map.current.removeSource(`route-${i}`);
+          {/* Left Sidebar with Orders and Route Plan */}
+          <div className="w-[480px] h-full flex flex-col border-r bg-background">
+            {/* Action Buttons */}
+            <div className="p-4 border-b flex flex-wrap gap-2">
+              <Button 
+                onClick={() => {
+                  if (map.current) {
+                    map.current.flyTo({ 
+                      center: ORIGIN_POINT.coordinates, 
+                      zoom: 13,
+                      duration: 2000
+                    });
                   }
-                }
-                
-                toast.success('All routes cleared');
-              }}
-              variant="secondary"
-            >
-              Clear Routes
-            </Button>
-          </div>
-          
-          {/* Orders List */}
-          <Card className="absolute top-20 left-4 z-10 w-96 max-h-[calc(100vh-24rem)] flex flex-col bg-background">
-            <Button 
-              onClick={() => setShowOrderList(!showOrderList)}
-              variant="outline"
-              className="w-full justify-between"
-            >
-              <div className="flex items-center gap-2">
-                <Package className="h-4 w-4" />
-                <span>Orders ({orders.length})</span>
-              </div>
-              <ChevronDown className={`h-4 w-4 transition-transform ${showOrderList ? 'rotate-180' : ''}`} />
-            </Button>
-            
-            {showOrderList && (
-              <ScrollArea className="h-[calc(100vh-12rem)]">
-                <div className="p-2 space-y-2">
-                  {orders.map(order => (
-                    <Card 
-                      key={order.orderId}
-                      className={`p-3 cursor-pointer transition-colors ${
-                        selectedOrderIds.has(order.orderId) 
-                          ? 'border-primary bg-primary/5' 
-                          : ''
-                      }`}
-                      onClick={() => toggleOrderSelection(order.orderId)}
-                    >
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            checked={selectedOrderIds.has(order.orderId)}
-                            onChange={() => toggleOrderSelection(order.orderId)}
-                            className="cursor-pointer"
-                            onClick={(e) => e.stopPropagation()}
-                          />
-                          <span className="font-semibold text-sm flex-1">{order.orderId}</span>
-                          <Badge variant={getPriorityColor(order.priority)}>
-                            {order.priority}
-                          </Badge>
-                        </div>
-                        
-                        <div className="text-xs space-y-1">
-                          <div className="flex items-center justify-between">
-                            <span className="text-muted-foreground">Weight:</span>
-                            <span className="font-medium">{order.weight} kg</span>
-                          </div>
-                          <div className="flex items-center justify-between">
-                            <span className="text-muted-foreground">Window:</span>
-                            <span className="font-medium">{order.windowStart} - {order.windowEnd}</span>
-                          </div>
-                          {order.coordinates && (
-                            <div className="flex items-center justify-between">
-                              <span className="text-muted-foreground">Coords:</span>
-                              <span className="font-medium text-xs">{order.latitude?.toFixed(4)}, {order.longitude?.toFixed(4)}</span>
-                            </div>
-                          )}
-                        </div>
-                        
-                        <div className="text-xs text-muted-foreground border-t pt-2 mt-2">
-                          {order.fullAddress}
-                        </div>
-                      </div>
-                    </Card>
-                  ))}
-                </div>
-              </ScrollArea>
-            )}
-          </Card>
-
-          {/* Multi-Route Optimization Panel */}
-          {routeMetrics && routeMetrics.routes && routeMetrics.routes.length > 0 && (
-            <Card className="absolute bottom-4 right-4 z-10 bg-background/95 backdrop-blur-sm flex flex-col w-[750px] shadow-lg border">
-              <Button
-                onClick={() => setShowRoutePlan(!showRoutePlan)}
+                }}
                 variant="outline"
-                className="w-full justify-between rounded-b-none"
+                size="sm"
               >
-                <div className="flex items-center gap-2">
-                  <Truck className="h-4 w-4" />
-                  <span className="font-semibold text-sm">Optimized Multi-Route Plan</span>
-                  <Badge variant="secondary">{routeMetrics.summary.total_routes} routes</Badge>
-                </div>
-                <ChevronDown className={`h-4 w-4 transition-transform ${showRoutePlan ? 'rotate-180' : ''}`} />
+                View Origin
               </Button>
+              <Button 
+                onClick={optimizeSelectedOrders}
+                variant="default"
+                className="bg-primary"
+                disabled={selectedOrderIds.size === 0}
+                size="sm"
+              >
+                <TrendingUp className="h-4 w-4 mr-2" />
+                Optimize ({selectedOrderIds.size})
+              </Button>
+              <Button 
+                onClick={toggleSelectAll}
+                variant="outline"
+                size="sm"
+              >
+                {selectedOrderIds.size === orders.length ? 'Deselect All' : 'Select All'}
+              </Button>
+              <Button 
+                onClick={() => {
+                  stopMarkers.current.forEach(marker => marker.remove());
+                  stopMarkers.current = [];
+                  setRouteMetrics(null);
+                  
+                  for (let i = 0; i < 10; i++) {
+                    if (map.current?.getSource(`route-${i}`)) {
+                      map.current.removeLayer(`route-${i}`);
+                      map.current.removeSource(`route-${i}`);
+                    }
+                  }
+                  
+                  toast.success('All routes cleared');
+                }}
+                variant="secondary"
+                size="sm"
+              >
+                Clear Routes
+              </Button>
+            </div>
 
-              {showRoutePlan && (
-                <>
-                  <div className="p-4 border-b space-y-3">
-                    <div className="grid grid-cols-3 gap-2 text-xs">
-                      <div className="p-2 bg-muted/30 rounded">
-                        <span className="text-muted-foreground block mb-1">Deliveries</span>
-                        <p className="font-semibold text-base">{routeMetrics.summary.total_deliveries}</p>
-                      </div>
-                      <div className="p-2 bg-muted/30 rounded">
-                        <span className="text-muted-foreground block mb-1">Distance</span>
-                        <p className="font-semibold text-base">{routeMetrics.summary.total_distance_km.toFixed(1)} km</p>
-                      </div>
-                      <div className="p-2 bg-muted/30 rounded">
-                        <span className="text-muted-foreground block mb-1">Time</span>
-                        <p className="font-semibold text-base">{(routeMetrics.summary.total_time_minutes / 60).toFixed(1)}h</p>
-                      </div>
-                      <div className="p-2 bg-muted/30 rounded">
-                        <span className="text-muted-foreground block mb-1">CO₂</span>
-                        <p className="font-semibold text-base text-amber-600">{routeMetrics.summary.total_co2_kg.toFixed(2)} kg</p>
-                      </div>
-                      <div className="p-2 bg-green-500/10 rounded border border-green-500/20">
-                        <span className="text-muted-foreground block mb-1">Saved</span>
-                        <p className="font-semibold text-base text-green-600">{routeMetrics.summary.co2_saved_kg.toFixed(2)} kg</p>
-                      </div>
-                      <div className="p-2 bg-muted/30 rounded">
-                        <span className="text-muted-foreground block mb-1">Windows</span>
-                        <p className="font-semibold text-base">{routeMetrics.summary.time_buckets_used.length}</p>
-                      </div>
+            {/* Resizable Panels for Orders and Route Plan */}
+            <ResizablePanelGroup direction="vertical" className="flex-1">
+              {/* Orders Panel */}
+              <ResizablePanel defaultSize={50} minSize={20}>
+                <div className="h-full flex flex-col">
+                  <div className="p-3 border-b bg-muted/30">
+                    <div className="flex items-center gap-2">
+                      <Package className="h-4 w-4" />
+                      <span className="font-semibold">Orders ({orders.length})</span>
+                      {selectedOrderIds.size > 0 && (
+                        <Badge variant="secondary">{selectedOrderIds.size} selected</Badge>
+                      )}
                     </div>
                   </div>
                   
-                  <ScrollArea className="max-h-[450px]">
-                    <div className="p-4 space-y-3">
-                      {routeMetrics.routes.map((route, routeIndex) => {
-                        const routeColors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
-                        const routeColor = routeColors[routeIndex % routeColors.length];
-                        
-                        return (
-                          <Card key={routeIndex} className="p-3 border">
-                            <div className="space-y-3">
-                              <div className="flex items-center justify-between pb-2 border-b">
-                                <div className="flex items-center gap-2">
-                                  <div 
-                                    className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold text-white"
-                                    style={{ backgroundColor: routeColor }}
-                                  >
-                                    {routeIndex + 1}
-                                  </div>
-                                  <div>
-                                    <div className="font-medium text-sm">{route.vehicle.name}</div>
-                                    <div className="text-xs text-muted-foreground">{route.time_bucket_label}</div>
-                                  </div>
-                                </div>
-                                <div className="text-right text-xs space-y-1">
-                                  <div className="font-medium">{route.deliveries_count} stops</div>
-                                  <div className="text-muted-foreground">{route.weight_kg.toFixed(1)}kg / {route.vehicle.capacity_kg}kg</div>
-                                </div>
-                              </div>
-
-                              {/* Order Details */}
-                              <div className="space-y-2">
-                                <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                                  <MapPin className="h-3 w-3" />
-                                  <span>Delivery Stops</span>
-                                </div>
-                                <ScrollArea className="max-h-[200px] border rounded-md">
-                                  <div className="p-2 space-y-1">
-                                    {route.visits.map((visit: any, idx: number) => (
-                                      <div 
-                                        key={idx}
-                                        className="flex items-center justify-between p-2 hover:bg-muted/50 rounded text-xs"
-                                      >
-                                        <div className="flex items-center gap-2 flex-1 min-w-0">
-                                          <span className="font-medium text-muted-foreground shrink-0">#{visit.sequence}</span>
-                                          <span className="font-medium truncate">{visit.orderId}</span>
-                                          <span className="text-muted-foreground truncate">{visit.address.split(',')[0]}</span>
-                                        </div>
-                                        <div className="flex items-center gap-2 shrink-0">
-                                          <Badge variant={visit.priority === 'express' ? 'destructive' : 'secondary'} className="text-xs">
-                                            {visit.priority}
-                                          </Badge>
-                                          <span className="text-muted-foreground">{visit.weight_kg.toFixed(1)}kg</span>
-                                        </div>
-                                      </div>
-                                    ))}
-                                  </div>
-                                </ScrollArea>
-                              </div>
-
-                              {/* Route Segments */}
-                              <div className="space-y-2">
-                                <div className="text-xs font-medium text-muted-foreground">Route Segments</div>
-                                <ScrollArea className="max-h-[200px] border rounded-md">
-                                  <Table>
-                                    <TableHeader className="sticky top-0 bg-background z-10">
-                                      <TableRow>
-                                        <TableHead className="text-xs h-6 py-1">#</TableHead>
-                                        <TableHead className="text-xs h-6 py-1">From → To</TableHead>
-                                        <TableHead className="text-xs h-6 py-1">Dist</TableHead>
-                                        <TableHead className="text-xs h-6 py-1">Time</TableHead>
-                                        <TableHead className="text-xs h-6 py-1">CO₂</TableHead>
-                                      </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                      {route.segments.map((seg) => (
-                                        <TableRow key={seg.segment_number}>
-                                          <TableCell className="text-xs py-1 font-medium">{seg.segment_number}</TableCell>
-                                          <TableCell className="text-xs py-1 max-w-[200px] truncate">
-                                            {seg.from_address.split(',')[0]} → {seg.to_address.split(',')[0]}
-                                          </TableCell>
-                                          <TableCell className="text-xs py-1">{seg.distance_km.toFixed(1)}km</TableCell>
-                                          <TableCell className="text-xs py-1">{seg.time_minutes.toFixed(0)}m</TableCell>
-                                          <TableCell className="text-xs py-1 text-green-600">{seg.co2_kg.toFixed(2)}kg</TableCell>
-                                        </TableRow>
-                                      ))}
-                                    </TableBody>
-                                  </Table>
-                                </ScrollArea>
-                              </div>
+                  <ScrollArea className="flex-1">
+                    <div className="p-3 space-y-2">
+                      {orders.map(order => (
+                        <Card 
+                          key={order.orderId}
+                          className={`p-3 cursor-pointer transition-colors ${
+                            selectedOrderIds.has(order.orderId) 
+                              ? 'border-primary bg-primary/5' 
+                              : ''
+                          }`}
+                          onClick={() => toggleOrderSelection(order.orderId)}
+                        >
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={selectedOrderIds.has(order.orderId)}
+                                onChange={() => toggleOrderSelection(order.orderId)}
+                                className="cursor-pointer"
+                                onClick={(e) => e.stopPropagation()}
+                              />
+                              <span className="font-semibold text-sm flex-1">{order.orderId}</span>
+                              <Badge variant={getPriorityColor(order.priority)}>
+                                {order.priority}
+                              </Badge>
                             </div>
-                          </Card>
-                        );
-                      })}
+                            
+                            <div className="text-xs space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Weight:</span>
+                                <span className="font-medium">{order.weight} kg</span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Window:</span>
+                                <span className="font-medium">{order.windowStart} - {order.windowEnd}</span>
+                              </div>
+                              {order.coordinates && (
+                                <div className="flex items-center justify-between">
+                                  <span className="text-muted-foreground">Coords:</span>
+                                  <span className="font-medium text-xs">{order.latitude?.toFixed(4)}, {order.longitude?.toFixed(4)}</span>
+                                </div>
+                              )}
+                            </div>
+                            
+                            <div className="text-xs text-muted-foreground border-t pt-2 mt-2">
+                              {order.fullAddress}
+                            </div>
+                          </div>
+                        </Card>
+                      ))}
                     </div>
                   </ScrollArea>
-                </>
-              )}
-            </Card>
-          )}
+                </div>
+              </ResizablePanel>
+
+              <ResizableHandle withHandle />
+
+              {/* Route Plan Panel */}
+              <ResizablePanel defaultSize={50} minSize={20}>
+                <div className="h-full flex flex-col">
+                  <div className="p-3 border-b bg-muted/30">
+                    <div className="flex items-center gap-2">
+                      <Truck className="h-4 w-4" />
+                      <span className="font-semibold">Route Plan</span>
+                      {routeMetrics && (
+                        <Badge variant="secondary">{routeMetrics.summary.total_routes} routes</Badge>
+                      )}
+                    </div>
+                  </div>
+
+                  {routeMetrics && routeMetrics.routes && routeMetrics.routes.length > 0 ? (
+                    <ScrollArea className="flex-1">
+                      <div className="p-3 space-y-3">
+                        {/* Summary Metrics */}
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div className="p-2 bg-muted/30 rounded">
+                            <span className="text-muted-foreground block mb-1">Deliveries</span>
+                            <p className="font-semibold text-base">{routeMetrics.summary.total_deliveries}</p>
+                          </div>
+                          <div className="p-2 bg-muted/30 rounded">
+                            <span className="text-muted-foreground block mb-1">Distance</span>
+                            <p className="font-semibold text-base">{routeMetrics.summary.total_distance_km.toFixed(1)} km</p>
+                          </div>
+                          <div className="p-2 bg-muted/30 rounded">
+                            <span className="text-muted-foreground block mb-1">Time</span>
+                            <p className="font-semibold text-base">{(routeMetrics.summary.total_time_minutes / 60).toFixed(1)}h</p>
+                          </div>
+                          <div className="p-2 bg-muted/30 rounded">
+                            <span className="text-muted-foreground block mb-1">CO₂</span>
+                            <p className="font-semibold text-base text-amber-600">{routeMetrics.summary.total_co2_kg.toFixed(2)} kg</p>
+                          </div>
+                          <div className="p-2 bg-green-500/10 rounded border border-green-500/20">
+                            <span className="text-muted-foreground block mb-1">Saved</span>
+                            <p className="font-semibold text-base text-green-600">{routeMetrics.summary.co2_saved_kg.toFixed(2)} kg</p>
+                          </div>
+                          <div className="p-2 bg-muted/30 rounded">
+                            <span className="text-muted-foreground block mb-1">Windows</span>
+                            <p className="font-semibold text-base">{routeMetrics.summary.time_buckets_used.length}</p>
+                          </div>
+                        </div>
+
+                        {/* Individual Routes */}
+                        {routeMetrics.routes.map((route, routeIndex) => {
+                          const routeColors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
+                          const routeColor = routeColors[routeIndex % routeColors.length];
+                          
+                          return (
+                            <Card key={routeIndex} className="p-3 border">
+                              <div className="space-y-3">
+                                <div className="flex items-center justify-between pb-2 border-b">
+                                  <div className="flex items-center gap-2">
+                                    <div 
+                                      className="w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold text-white"
+                                      style={{ backgroundColor: routeColor }}
+                                    >
+                                      {routeIndex + 1}
+                                    </div>
+                                    <div>
+                                      <div className="font-medium text-sm">{route.vehicle.name}</div>
+                                      <div className="text-xs text-muted-foreground">{route.time_bucket_label}</div>
+                                    </div>
+                                  </div>
+                                  <div className="text-right text-xs space-y-1">
+                                    <div className="font-medium">{route.deliveries_count} stops</div>
+                                    <div className="text-muted-foreground">{route.weight_kg.toFixed(1)}kg / {route.vehicle.capacity_kg}kg</div>
+                                  </div>
+                                </div>
+
+                                {/* Delivery Stops */}
+                                <div className="space-y-2">
+                                  <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                                    <MapPin className="h-3 w-3" />
+                                    <span>Delivery Stops</span>
+                                  </div>
+                                  <div className="max-h-[150px] overflow-y-auto border rounded-md">
+                                    <div className="p-2 space-y-1">
+                                      {route.visits.map((visit: any, idx: number) => (
+                                        <div 
+                                          key={idx}
+                                          className="flex items-center justify-between p-2 hover:bg-muted/50 rounded text-xs"
+                                        >
+                                          <div className="flex items-center gap-2 flex-1 min-w-0">
+                                            <span className="font-medium text-muted-foreground shrink-0">#{visit.sequence}</span>
+                                            <span className="font-medium truncate">{visit.orderId}</span>
+                                            <span className="text-muted-foreground truncate">{visit.address.split(',')[0]}</span>
+                                          </div>
+                                          <div className="flex items-center gap-2 shrink-0">
+                                            <Badge variant={visit.priority === 'express' ? 'destructive' : 'secondary'} className="text-xs">
+                                              {visit.priority}
+                                            </Badge>
+                                            <span className="text-muted-foreground">{visit.weight_kg.toFixed(1)}kg</span>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Route Segments */}
+                                <div className="space-y-2">
+                                  <div className="text-xs font-medium text-muted-foreground">Route Segments</div>
+                                  <div className="max-h-[150px] overflow-y-auto border rounded-md">
+                                    <Table>
+                                      <TableHeader className="sticky top-0 bg-background z-10">
+                                        <TableRow>
+                                          <TableHead className="text-xs h-6 py-1">#</TableHead>
+                                          <TableHead className="text-xs h-6 py-1">From → To</TableHead>
+                                          <TableHead className="text-xs h-6 py-1">Dist</TableHead>
+                                          <TableHead className="text-xs h-6 py-1">Time</TableHead>
+                                          <TableHead className="text-xs h-6 py-1">CO₂</TableHead>
+                                        </TableRow>
+                                      </TableHeader>
+                                      <TableBody>
+                                        {route.segments.map((seg) => (
+                                          <TableRow key={seg.segment_number}>
+                                            <TableCell className="text-xs py-1 font-medium">{seg.segment_number}</TableCell>
+                                            <TableCell className="text-xs py-1 max-w-[200px] truncate">
+                                              {seg.from_address.split(',')[0]} → {seg.to_address.split(',')[0]}
+                                            </TableCell>
+                                            <TableCell className="text-xs py-1">{seg.distance_km.toFixed(1)}km</TableCell>
+                                            <TableCell className="text-xs py-1">{seg.time_minutes.toFixed(0)}m</TableCell>
+                                            <TableCell className="text-xs py-1 text-green-600">{seg.co2_kg.toFixed(2)}kg</TableCell>
+                                          </TableRow>
+                                        ))}
+                                      </TableBody>
+                                    </Table>
+                                  </div>
+                                </div>
+                              </div>
+                            </Card>
+                          );
+                        })}
+                      </div>
+                    </ScrollArea>
+                  ) : (
+                    <div className="flex-1 flex items-center justify-center p-6 text-center">
+                      <div className="text-muted-foreground">
+                        <Truck className="h-12 w-12 mx-auto mb-3 opacity-50" />
+                        <p className="text-sm">Select orders and click "Optimize" to generate routes</p>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          </div>
         </>
       )}
-      
-      <div ref={mapContainer} className="flex-1 w-full" />
+
+      {/* Map Container */}
+      <div ref={mapContainer} className="flex-1 h-full" />
       
       <style>{`
         .mapboxgl-ctrl-bottom-left,
