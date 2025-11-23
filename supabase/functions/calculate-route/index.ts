@@ -370,7 +370,7 @@ serve(async (req) => {
             time_minutes: segmentTime / 60,
             cumulative_distance_km: cumulativeDistance,
             cumulative_time_minutes: cumulativeTime / 60,
-            co2_kg: segmentDistance * selectedVehicle.co2_per_km
+            co2_kg: segmentDistance * (selectedVehicle.co2_per_km / 1000)
           });
         }
 
@@ -407,7 +407,7 @@ serve(async (req) => {
             duration: cumulativeTime
           };
         }
-        const totalCO2 = totalDistanceKm * selectedVehicle.co2_per_km;
+        const totalCO2 = totalDistanceKm * (selectedVehicle.co2_per_km / 1000);
         
         // Save to database
         const { data: routeData, error: routeError } = await supabase
