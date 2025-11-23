@@ -244,11 +244,17 @@ export const CourierMap = () => {
 
       setRouteMetrics(data);
 
-      // Clear existing routes
-      for (let i = 0; i < 10; i++) {
-        if (map.current?.getSource(`route-${i}`)) {
-          map.current.removeLayer(`route-${i}`);
-          map.current.removeSource(`route-${i}`);
+      // Clear existing routes (check before removing)
+      for (let i = 0; i < 20; i++) {
+        try {
+          if (map.current?.getLayer(`route-${i}`)) {
+            map.current.removeLayer(`route-${i}`);
+          }
+          if (map.current?.getSource(`route-${i}`)) {
+            map.current.removeSource(`route-${i}`);
+          }
+        } catch (e) {
+          console.warn(`Could not remove route-${i}:`, e);
         }
       }
 
@@ -358,11 +364,17 @@ export const CourierMap = () => {
 
       setRouteMetrics(data);
 
-      // Clear existing routes
-      for (let i = 0; i < 10; i++) {
-        if (map.current?.getSource(`route-${i}`)) {
-          map.current.removeLayer(`route-${i}`);
-          map.current.removeSource(`route-${i}`);
+      // Clear existing routes (check before removing)
+      for (let i = 0; i < 20; i++) {
+        try {
+          if (map.current?.getLayer(`route-${i}`)) {
+            map.current.removeLayer(`route-${i}`);
+          }
+          if (map.current?.getSource(`route-${i}`)) {
+            map.current.removeSource(`route-${i}`);
+          }
+        } catch (e) {
+          console.warn(`Could not remove route-${i}:`, e);
         }
       }
 
@@ -615,10 +627,16 @@ export const CourierMap = () => {
                     stopMarkers.current = [];
                     setRouteMetrics(null);
                     
-                    for (let i = 0; i < 10; i++) {
-                      if (map.current?.getSource(`route-${i}`)) {
-                        map.current.removeLayer(`route-${i}`);
-                        map.current.removeSource(`route-${i}`);
+                    for (let i = 0; i < 20; i++) {
+                      try {
+                        if (map.current?.getLayer(`route-${i}`)) {
+                          map.current.removeLayer(`route-${i}`);
+                        }
+                        if (map.current?.getSource(`route-${i}`)) {
+                          map.current.removeSource(`route-${i}`);
+                        }
+                      } catch (e) {
+                        console.warn(`Could not remove route-${i}:`, e);
                       }
                     }
                     
@@ -789,7 +807,24 @@ export const CourierMap = () => {
                                        {route.visits && Array.isArray(route.visits) ? route.visits.map((visit: any, idx: number) => (
                                          <div 
                                            key={idx}
-                                           className="flex items-start justify-between p-2 hover:bg-muted/50 rounded text-xs gap-2"
+                                           className="flex items-start justify-between p-2 hover:bg-primary/10 rounded text-xs gap-2 cursor-pointer transition-colors"
+                                           onClick={() => {
+                                             if (map.current && visit.coordinates) {
+                                               map.current.flyTo({
+                                                 center: visit.coordinates,
+                                                 zoom: 15,
+                                                 duration: 1500
+                                               });
+                                               // Find and open the popup for this marker
+                                               const marker = stopMarkers.current.find(m => {
+                                                 const lngLat = m.getLngLat();
+                                                 return lngLat.lng === visit.coordinates[0] && lngLat.lat === visit.coordinates[1];
+                                               });
+                                               if (marker) {
+                                                 marker.togglePopup();
+                                               }
+                                             }
+                                           }}
                                          >
                                            <div className="flex flex-col gap-1 flex-1 min-w-0">
                                              <div className="flex items-center gap-2">
@@ -797,6 +832,13 @@ export const CourierMap = () => {
                                                <span className="font-medium">{visit.orderId}</span>
                                              </div>
                                              <span className="text-muted-foreground break-words">{visit.address}</span>
+                                             {(visit.arrival_time || visit.departure_time) && (
+                                               <div className="text-xs text-muted-foreground mt-1">
+                                                 {visit.arrival_time && <span>Arrive: {visit.arrival_time}</span>}
+                                                 {visit.arrival_time && visit.departure_time && <span className="mx-1">→</span>}
+                                                 {visit.departure_time && <span>Depart: {visit.departure_time}</span>}
+                                               </div>
+                                             )}
                                            </div>
                                            <div className="flex flex-col items-end gap-1 shrink-0">
                                              <Badge variant={visit.priority === 'express' ? 'destructive' : 'secondary'} className="text-xs">
