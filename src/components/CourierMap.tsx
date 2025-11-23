@@ -6,11 +6,12 @@ import { Card } from '@/components/ui/card';
 import { toast } from 'sonner';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
-import { ChevronDown, Package, Truck, TrendingUp, MapPin, Moon, Sun } from 'lucide-react';
+import { ChevronDown, ChevronUp, Package, Truck, TrendingUp, MapPin, Moon, Sun } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '@/components/ui/resizable';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import type { RouteOrder } from '@/types/routePlan';
 import { useTheme } from 'next-themes';
 
@@ -101,6 +102,8 @@ export const CourierMap = () => {
   const [isMapReady, setIsMapReady] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
+  const [isOrdersOpen, setIsOrdersOpen] = useState(false);
+  const [isRoutePlanOpen, setIsRoutePlanOpen] = useState(false);
   const [routeMetrics, setRouteMetrics] = useState<RouteMetrics | null>(null);
   const [selectedTimeWindow, setSelectedTimeWindow] = useState<string>('08:00-10:00');
 
@@ -188,6 +191,10 @@ export const CourierMap = () => {
   const autoOptimizeOrders = async () => {
     // Clear selected orders
     setSelectedOrderIds(new Set());
+    
+    // Collapse Orders, expand Route Plan
+    setIsOrdersOpen(false);
+    setIsRoutePlanOpen(true);
     
     if (orders.length === 0) {
       toast.error("No orders available to optimize");
@@ -664,22 +671,22 @@ export const CourierMap = () => {
               </Button>
             </div>
 
-            {/* Resizable Panels for Orders and Route Plan */}
-            <ResizablePanelGroup direction="vertical" className="flex-1">
-              {/* Orders Panel */}
-              <ResizablePanel defaultSize={50} minSize={20}>
-                <div className="h-full flex flex-col">
-                  <div className="p-3 border-b bg-muted/30">
-                    <div className="flex items-center gap-2">
-                      <Package className="h-4 w-4" />
-                      <span className="font-semibold">Orders ({orders.length})</span>
-                      {selectedOrderIds.size > 0 && (
-                        <Badge variant="secondary">{selectedOrderIds.size} selected</Badge>
-                      )}
-                    </div>
+            {/* Collapsible Orders and Route Plan */}
+            <div className="flex-1 flex flex-col overflow-hidden">
+              {/* Orders Section - Collapsible */}
+              <Collapsible open={isOrdersOpen} onOpenChange={setIsOrdersOpen} className="border-b border-border">
+                <CollapsibleTrigger className="w-full p-3 flex items-center justify-between hover:bg-muted/50 bg-muted/30">
+                  <div className="flex items-center gap-2">
+                    <Package className="h-4 w-4" />
+                    <span className="font-semibold">Orders ({orders.length})</span>
+                    {selectedOrderIds.size > 0 && (
+                      <Badge variant="secondary">{selectedOrderIds.size} selected</Badge>
+                    )}
                   </div>
-                  
-                  <ScrollArea className="flex-1">
+                  {isOrdersOpen ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
+                </CollapsibleTrigger>
+                <CollapsibleContent className="overflow-hidden"  style={{ height: isOrdersOpen ? '70vh' : '0' }}>
+                  <ScrollArea className="h-full">
                     <div className="p-3 space-y-2">
                       {orders.map(order => (
                         <Card 
@@ -731,26 +738,25 @@ export const CourierMap = () => {
                       ))}
                     </div>
                   </ScrollArea>
-                </div>
-              </ResizablePanel>
+                </CollapsibleContent>
+              </Collapsible>
 
-              <ResizableHandle withHandle />
-
-              {/* Route Plan Panel */}
-              <ResizablePanel defaultSize={50} minSize={20}>
-                <div className="h-full flex flex-col">
-                  <div className="p-3 border-b bg-muted/30">
-                    <div className="flex items-center gap-2">
-                      <Truck className="h-4 w-4" />
-                      <span className="font-semibold">Route Plan</span>
-                      {routeMetrics && (
-                        <Badge variant="secondary">{routeMetrics.summary.total_routes} routes</Badge>
-                      )}
-                    </div>
+              {/* Route Plan Section - Collapsible */}
+              <Collapsible open={isRoutePlanOpen} onOpenChange={setIsRoutePlanOpen} className="flex-1 flex flex-col border-t border-border overflow-hidden">
+                <CollapsibleTrigger className="w-full p-3 flex items-center justify-between hover:bg-muted/50 bg-muted/30 border-b">
+                  <div className="flex items-center gap-2">
+                    <Truck className="h-4 w-4" />
+                    <span className="font-semibold">Route Plan</span>
+                    {routeMetrics && (
+                      <Badge variant="secondary">{routeMetrics.summary.total_routes} routes</Badge>
+                    )}
                   </div>
+                  {isRoutePlanOpen ? <ChevronUp className="h-5 w-5" /> : <ChevronDown className="h-5 w-5" />}
+                </CollapsibleTrigger>
+                <CollapsibleContent className="flex-1 overflow-hidden">
 
                   {routeMetrics && routeMetrics.routes && routeMetrics.routes.length > 0 ? (
-                    <ScrollArea className="flex-1">
+                    <ScrollArea className="h-full">
                       <div className="p-3 space-y-3">
                         {/* Summary Metrics */}
                         <div className="grid grid-cols-2 gap-2 text-xs">
@@ -910,9 +916,9 @@ export const CourierMap = () => {
                       </div>
                     </div>
                   )}
-                </div>
-              </ResizablePanel>
-            </ResizablePanelGroup>
+                </CollapsibleContent>
+              </Collapsible>
+            </div>
           </div>
         </>
       )}
