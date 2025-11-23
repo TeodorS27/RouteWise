@@ -1,10 +1,11 @@
 import { CourierMap } from "@/components/CourierMap";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 
 const Index = () => {
   const { toast } = useToast();
+  const [zonesReady, setZonesReady] = useState(false);
 
   useEffect(() => {
     const fetchAndUpdateZones = async () => {
@@ -34,12 +35,27 @@ const Index = () => {
           description: "Could not fetch live zone data, using approximate boundaries",
           variant: "destructive",
         });
+      } finally {
+        // Always allow map to render after fetch attempt
+        setZonesReady(true);
       }
     };
 
     // Fetch zones on mount (only once)
     fetchAndUpdateZones();
   }, [toast]);
+
+  // Don't render map until zones are fetched
+  if (!zonesReady) {
+    return (
+      <div className="w-full h-screen flex items-center justify-center">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto mb-4"></div>
+          <p className="text-muted-foreground">Loading zone boundaries...</p>
+        </div>
+      </div>
+    );
+  }
 
   return <CourierMap />;
 };

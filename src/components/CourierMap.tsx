@@ -9,7 +9,6 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Badge } from '@/components/ui/badge';
 import { ChevronDown, Package, Leaf, Truck, TrendingUp } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
-import { ljubljanaZones } from '@/data/ljubljanaZones';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 
 interface Order {
@@ -103,20 +102,21 @@ const LJUBLJANA_ZONE_NAMES = [
   'Sostro', 'Dravlje', 'Šmarna gora', 'Šentvid'
 ];
 
-// Try to load zones from OSM data first, fall back to local data
+// Try to load zones from OSM data - NO FALLBACK, OSM data is required
 const getZones = (): Zone[] => {
   try {
     const osmZones = localStorage.getItem('ljubljanaZonesOSM');
     if (osmZones) {
       const parsed = JSON.parse(osmZones);
       console.log('Using OpenStreetMap zone data');
+      console.log(`Loaded ${parsed.length} zones, first zone has ${parsed[0]?.coordinates[0]?.length} points`);
       return parsed;
     }
   } catch (error) {
     console.error('Error loading OSM zones:', error);
   }
-  console.log('Using local approximate zone data');
-  return ljubljanaZones;
+  console.error('No OSM zone data found!');
+  return [];
 };
 
 // Generate distinct colors for all zones
@@ -340,10 +340,11 @@ export const CourierMap = () => {
       fetchedZones.forEach((zone, index) => {
         if (zone.coordinates.length === 0 || zone.coordinates[0].length === 0) return;
         
-        console.log(`Rendering zone ${zone.name} with ${zone.coordinates[0].length} points`);
+        const pointCount = zone.coordinates[0].length;
+        console.log(`Rendering zone ${zone.name} with ${pointCount} points`);
         
-        // Use proper multi-polygon with MAXIMUM precision
-        // Force Mapbox to use EVERY coordinate point
+        // CRITICAL: Use EVERY SINGLE coordinate point with ZERO simplification
+        // NO tolerance, NO buffer, NO combining - draw EXACTLY what we receive
         map.current!.addSource(`zone-${zone.id}`, {
           type: 'geojson',
           data: {
@@ -357,17 +358,18 @@ export const CourierMap = () => {
               coordinates: zone.coordinates
             }
           },
-          // CRITICAL: Maximum precision, zero simplification
+          // ABSOLUTE ZERO SIMPLIFICATION - preserve every coordinate
           tolerance: 0,
           buffer: 0,
-          lineMetrics: true,
-          maxzoom: 24, // Maximum zoom level for highest precision
-          generateId: true
+          lineMetrics: false,
+          cluster: false,
+          clusterRadius: 0,
+          maxzoom: 24
         });
 
         const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
 
-        // Zone fill with distinct color
+        // Zone fill - use EVERY point for filling
         map.current!.addLayer({
           id: `zone-fill-${zone.id}`,
           type: 'fill',
@@ -375,23 +377,23 @@ export const CourierMap = () => {
           paint: {
             'fill-color': zoneColor,
             'fill-opacity': 0.3,
-            'fill-antialias': false // Disable antialiasing for sharper edges
+            'fill-antialias': false
           }
         });
 
-        // Zone border - sharp, angular lines
+        // Zone border - draw EXACT boundaries with ZERO rounding
         map.current!.addLayer({
           id: `zone-border-${zone.id}`,
           type: 'line',
           source: `zone-${zone.id}`,
           layout: {
-            'line-join': 'miter', // Sharp corners, not rounded
-            'line-cap': 'butt'    // Square ends, not rounded
+            'line-join': 'miter',
+            'line-cap': 'butt'
           },
           paint: {
             'line-color': zoneColor,
-            'line-width': 3,
-            'line-opacity': 1
+            'line-width': 2,
+            'line-opacity': 0.8
           }
         });
 
