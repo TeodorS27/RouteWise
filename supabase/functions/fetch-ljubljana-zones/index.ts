@@ -53,28 +53,13 @@ serve(async (req) => {
   try {
     console.log('Fetching Ljubljana zone boundaries from OpenStreetMap...');
     
-    // Overpass API query for ALL 17 Ljubljana districts
+    // Overpass API query for ALL 17 Ljubljana districts with flexible name matching
     const overpassQuery = `
 [out:json][timeout:90];
 area["name"="Ljubljana"]["boundary"="administrative"]["admin_level"="8"]->.a;
 (
-  relation(area.a)["name"="Četrtna skupnost Center"];
-  relation(area.a)["name"="Četrtna skupnost Bežigrad"];
-  relation(area.a)["name"="Četrtna skupnost Vič"];
-  relation(area.a)["name"="Četrtna skupnost Moste"];
-  relation(area.a)["name"="Četrtna skupnost Šiška"];
-  relation(area.a)["name"="Četrtna skupnost Rožnik"];
-  relation(area.a)["name"="Četrtna skupnost Črnuče"];
-  relation(area.a)["name"="Četrtna skupnost Polje"];
-  relation(area.a)["name"="Četrtna skupnost Jarše"];
-  relation(area.a)["name"="Četrtna skupnost Posavje"];
-  relation(area.a)["name"="Četrtna skupnost Golovec"];
-  relation(area.a)["name"="Četrtna skupnost Rudnik"];
-  relation(area.a)["name"="Četrtna skupnost Trnovo"];
-  relation(area.a)["name"="Četrtna skupnost Sostro"];
-  relation(area.a)["name"="Četrtna skupnost Dravlje"];
-  relation(area.a)["name"="Četrtna skupnost Šmarna gora"];
-  relation(area.a)["name"="Četrtna skupnost Šentvid"];
+  relation(area.a)["name"~"Center|Bežigrad|Vič|Moste|Šiška|Rožnik|Črnuče|Polje|Jarše|Posavje|Golovec|Rudnik|Trnovo|Sostro|Dravlje|Šmarna|Šentvid",i];
+  relation(area.a)["name"~"Četrtna skupnost"];
 );
 out geom;
     `.trim();
@@ -203,6 +188,22 @@ out geom;
         };
       })
       .filter(zone => zone.coordinates.length > 0);
+
+    // Log which zones were found and which are missing
+    const expectedZones = [
+      'Center', 'Bežigrad', 'Vič', 'Moste', 'Šiška', 'Rožnik', 'Črnuče',
+      'Polje', 'Jarše', 'Posavje', 'Golovec', 'Rudnik', 'Trnovo',
+      'Sostro', 'Dravlje', 'Šmarna gora', 'Šentvid'
+    ];
+    
+    const foundZoneNames = zones.map(z => z.name.replace('Četrtna skupnost ', ''));
+    const missingZones = expectedZones.filter(name => 
+      !foundZoneNames.some(found => found.includes(name) || name.includes(found))
+    );
+    
+    if (missingZones.length > 0) {
+      console.log(`WARNING: Missing ${missingZones.length} zones:`, missingZones.join(', '));
+    }
 
     console.log(`Processed ${zones.length} zones with valid coordinates`);
     zones.forEach(z => console.log(`  - ${z.name}: ${z.pointCount} points`));
