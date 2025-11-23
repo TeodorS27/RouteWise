@@ -342,16 +342,24 @@ export const CourierMap = () => {
         
         const totalPoints = zone.coordinates.reduce((sum, polygon) => 
           sum + polygon.reduce((pSum, ring) => pSum + ring.length, 0), 0);
-        console.log(`Rendering zone ${zone.name} with ${zone.coordinates.length} polygon(s), ${totalPoints} total points`);
+        console.log(`Rendering zone ${zone.name} with ${zone.coordinates.length} separate polygon(s), ${totalPoints} total points`);
         
         const zoneColor = ZONE_COLORS[index % ZONE_COLORS.length];
 
-        // CRITICAL: Render EACH polygon part as a COMPLETELY SEPARATE source/layer
-        // This prevents ANY connecting lines between disconnected parts
+        // CRITICAL: Render EACH polygon as a COMPLETELY SEPARATE closed shape
+        // Each polygon: start point → all points → back to start (closed loop) → fill
         zone.coordinates.forEach((polygonCoords, polygonIndex) => {
+          if (polygonCoords.length === 0 || polygonCoords[0].length === 0) return;
+          
+          const ring = polygonCoords[0]; // Get the outer ring (first ring of polygon)
+          const isClosed = ring[0][0] === ring[ring.length - 1][0] && 
+                          ring[0][1] === ring[ring.length - 1][1];
+          
+          console.log(`  Part ${polygonIndex}: ${ring.length} points, closed: ${isClosed}`);
+          
           const sourceId = `zone-${zone.id}-part${polygonIndex}`;
           
-          // Create individual GeoJSON source for THIS polygon part ONLY
+          // Create simple Polygon GeoJSON - closed loop with fill
           map.current!.addSource(sourceId, {
             type: 'geojson',
             data: {
@@ -363,9 +371,10 @@ export const CourierMap = () => {
               },
               geometry: {
                 type: 'Polygon',
-                coordinates: polygonCoords
+                coordinates: polygonCoords // This is already [ring] format from backend
               }
             },
+            // ZERO modifications - render exact coordinates
             tolerance: 0,
             buffer: 0,
             lineMetrics: false,
@@ -374,7 +383,7 @@ export const CourierMap = () => {
             maxzoom: 24
           });
 
-          // Fill layer for this polygon part
+          // Fill layer - simple closed shape fill
           map.current!.addLayer({
             id: `zone-fill-${zone.id}-part${polygonIndex}`,
             type: 'fill',
@@ -382,18 +391,18 @@ export const CourierMap = () => {
             paint: {
               'fill-color': zoneColor,
               'fill-opacity': 0.3,
-              'fill-antialias': false
+              'fill-antialias': true // Enable antialiasing for smoother fills
             }
           });
 
-          // Border layer for this polygon part
+          // Border layer - trace the exact loop
           map.current!.addLayer({
             id: `zone-border-${zone.id}-part${polygonIndex}`,
             type: 'line',
             source: sourceId,
             layout: {
-              'line-join': 'miter',
-              'line-cap': 'butt'
+              'line-join': 'round', // Smoother corners
+              'line-cap': 'round'
             },
             paint: {
               'line-color': zoneColor,

@@ -152,11 +152,24 @@ out geom;
                 points.push([...points[0]]);
               }
               
-              // Ensure counter-clockwise winding
-              const ring = ensureCounterClockwise(points);
-              
-              // Each outer member is a separate polygon in the MultiPolygon
-              coordinates.push([ring]);
+          // CRITICAL: Verify polygon is closed (first point = last point)
+          const ring = ensureCounterClockwise(points);
+          
+          if (ring.length < 3) {
+            console.warn(`Skipping invalid polygon with ${ring.length} points`);
+            return;
+          }
+          
+          // Double-check closure
+          const firstPoint = ring[0];
+          const lastPoint = ring[ring.length - 1];
+          if (firstPoint[0] !== lastPoint[0] || firstPoint[1] !== lastPoint[1]) {
+            console.warn(`Polygon not closed, forcing closure`);
+            ring.push([...firstPoint]);
+          }
+          
+          // Each outer member is a separate closed polygon
+          coordinates.push([ring]);
             }
           });
         } else if (zone.geometry) {
