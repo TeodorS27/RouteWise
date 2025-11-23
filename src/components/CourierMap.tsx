@@ -676,7 +676,7 @@ export const CourierMap = () => {
             <div className="flex-1 flex flex-col overflow-hidden">
               {/* Orders Section - Collapsible */}
               <Collapsible open={isOrdersOpen} onOpenChange={setIsOrdersOpen} className="border-b border-border">
-                <CollapsibleTrigger className="w-full p-3 flex items-center justify-between hover:bg-muted/50 bg-muted/30 transition-colors">
+                <CollapsibleTrigger className="w-full p-3 flex items-center justify-between hover:bg-muted/50 bg-muted/30 transition-all duration-500">
                   <div className="flex items-center gap-2">
                     <Package className="h-4 w-4" />
                     <span className="font-semibold">Orders ({orders.length})</span>
@@ -684,15 +684,15 @@ export const CourierMap = () => {
                       <Badge variant="secondary">{selectedOrderIds.size} selected</Badge>
                     )}
                   </div>
-                  {isOrdersOpen ? <ChevronUp className="h-5 w-5 transition-transform" /> : <ChevronDown className="h-5 w-5 transition-transform" />}
+                  {isOrdersOpen ? <ChevronUp className="h-5 w-5 transition-transform duration-500" /> : <ChevronDown className="h-5 w-5 transition-transform duration-500" />}
                 </CollapsibleTrigger>
-                <CollapsibleContent className="overflow-hidden data-[state=open]:animate-accordion-down data-[state=closed]:animate-accordion-up">
-                  <ScrollArea className="h-[calc(100vh-280px)]">
+                <CollapsibleContent className="overflow-hidden transition-all duration-500 data-[state=open]:animate-accordion-down data-[state=closed]:animate-accordion-up">
+                  <ScrollArea className="h-[calc(100vh-280px)] transition-all duration-500">
                     <div className="p-3 space-y-2">
                       {orders.map(order => (
                         <Card 
                           key={order.orderId}
-                          className={`p-3 cursor-pointer transition-colors ${
+                          className={`p-3 cursor-pointer transition-all duration-300 ${
                             selectedOrderIds.has(order.orderId) 
                               ? 'border-primary bg-primary/5' 
                               : ''
@@ -743,8 +743,8 @@ export const CourierMap = () => {
               </Collapsible>
 
               {/* Route Plan Section - Static (Not Collapsible) */}
-              <div className="flex-1 flex flex-col border-t border-border overflow-hidden">
-                <div className="p-3 border-b bg-muted/30">
+              <div className="flex-1 flex flex-col border-t border-border overflow-hidden transition-all duration-500">
+                <div className="p-3 border-b bg-muted/30 transition-all duration-500">
                   <div className="flex items-center gap-2">
                     <Truck className="h-4 w-4" />
                     <span className="font-semibold">Route Plan</span>
@@ -755,10 +755,10 @@ export const CourierMap = () => {
                 </div>
 
                 {routeMetrics && routeMetrics.routes && routeMetrics.routes.length > 0 ? (
-                  <ScrollArea className="flex-1">
-                      <div className="p-3 space-y-3">
+                  <ScrollArea className="flex-1 transition-all duration-500">
+                      <div className="p-3 space-y-3 transition-all duration-500">
                         {/* Summary Metrics */}
-                        <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="grid grid-cols-2 gap-2 text-xs transition-all duration-500">
                           <div className="p-2 bg-muted/30 rounded">
                             <span className="text-muted-foreground block mb-1">Deliveries</span>
                             <p className="font-semibold text-base">{routeMetrics.summary.total_deliveries}</p>
@@ -908,10 +908,10 @@ export const CourierMap = () => {
                       </div>
                     </ScrollArea>
                 ) : (
-                  <div className="flex-1 flex items-center justify-center p-6 text-center">
-                    <div className="text-muted-foreground">
-                      <Truck className="h-12 w-12 mx-auto mb-3 opacity-50" />
-                      <p className="text-sm">Select orders and click "Optimize" to generate routes</p>
+                  <div className="flex-1 flex items-center justify-center p-6 text-center transition-all duration-500">
+                    <div className="text-muted-foreground transition-all duration-500">
+                      <Truck className="h-12 w-12 mx-auto mb-3 opacity-50 transition-all duration-500" />
+                      <p className="text-sm transition-all duration-500">Select orders and click "Optimize" to generate routes</p>
                     </div>
                   </div>
                 )}
