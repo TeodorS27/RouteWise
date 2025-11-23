@@ -773,11 +773,11 @@ export const CourierMap = () => {
                           </div>
                           <div className="p-2 bg-muted/30 rounded">
                             <span className="text-muted-foreground block mb-1">CO₂</span>
-                            <p className="font-semibold text-base text-amber-600">{routeMetrics.summary.total_co2_kg.toFixed(2)} kg</p>
+                            <p className="font-semibold text-base text-amber-600">{(routeMetrics.summary.total_co2_kg * 1000).toFixed(0)} g</p>
                           </div>
                           <div className="p-2 bg-green-500/10 rounded border border-green-500/20">
                             <span className="text-muted-foreground block mb-1">Saved</span>
-                            <p className="font-semibold text-base text-green-600">{routeMetrics.summary.co2_saved_kg.toFixed(2)} kg</p>
+                            <p className="font-semibold text-base text-green-600">{(routeMetrics.summary.co2_saved_kg * 1000).toFixed(0)} g</p>
                           </div>
                           <div className="p-2 bg-muted/30 rounded">
                             <span className="text-muted-foreground block mb-1">Windows</span>
@@ -894,7 +894,7 @@ export const CourierMap = () => {
                                              </TableCell>
                                              <TableCell className="text-xs py-1 whitespace-nowrap">{seg.distance_km.toFixed(1)}km</TableCell>
                                              <TableCell className="text-xs py-1 whitespace-nowrap">{seg.time_minutes.toFixed(0)}m</TableCell>
-                                             <TableCell className="text-xs py-1 text-green-600 whitespace-nowrap">{seg.co2_kg.toFixed(2)}kg</TableCell>
+                                             <TableCell className="text-xs py-1 text-green-600 whitespace-nowrap">{(seg.co2_kg * 1000).toFixed(0)}g</TableCell>
                                            </TableRow>
                                          )) : <TableRow><TableCell colSpan={5} className="text-xs text-muted-foreground text-center py-2">No segments data</TableCell></TableRow>}
                                        </TableBody>
