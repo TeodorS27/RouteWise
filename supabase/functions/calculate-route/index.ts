@@ -15,17 +15,6 @@ const AVERAGE_SPEED_KMH = 50;
 const TIME_BUCKET_HOURS = 2; // 2-hour time windows
 const DAY_START_HOUR = 8; // Day starts at 8 AM
 
-// Ljubljana region adjacency map
-const REGION_ADJACENCY: { [key: string]: string[] } = {
-  'Center': ['Bežigrad', 'Moste', 'Šiška', 'Vič'],
-  'Bežigrad': ['Center', 'Moste', 'Šiška'],
-  'Moste': ['Center', 'Bežigrad', 'Polje', 'Rudnik'],
-  'Šiška': ['Center', 'Bežigrad', 'Vič'],
-  'Vič': ['Center', 'Šiška', 'Rudnik'],
-  'Rudnik': ['Vič', 'Moste', 'Polje'],
-  'Polje': ['Moste', 'Rudnik']
-};
-
 // Vehicle types with capacities and CO2 emissions
 interface VehicleType {
   type: string;
@@ -50,8 +39,6 @@ interface OrderInput {
   window_start: string;
   window_end: string;
   zone_name?: string;
-  region?: string;
-  timestamp?: string;
   service_duration_minutes?: number;
 }
 
@@ -137,115 +124,6 @@ function groupByTimeWindow(deliveries: OrderInput[]): Map<number, OrderInput[]> 
   }
   
   return buckets;
-}
-
-function getAllowedRegions(startRegion: string): string[] {
-  const adjacent = REGION_ADJACENCY[startRegion] || [];
-  return [startRegion, ...adjacent];
-}
-
-function sortDeliveriesByTimestamp(deliveries: OrderInput[]): OrderInput[] {
-  return [...deliveries].sort((a, b) => {
-    const timeA = a.timestamp || a.window_start;
-    const timeB = b.timestamp || b.window_start;
-    return timeToMinutes(timeA) - timeToMinutes(timeB);
-  });
-}
-
-function optimizeRouteWithTSP(origin: [number, number], fixedFirst: OrderInput, remainingDeliveries: OrderInput[], mode: 'distance' | 'co2' | 'efficiency' = 'distance', vehicleCO2: number = 0.18): OrderInput[] {
-  if (remainingDeliveries.length === 0) {
-    return [fixedFirst];
-  }
-  
-  if (remainingDeliveries.length === 1) {
-    return [fixedFirst, remainingDeliveries[0]];
-  }
-  
-  // For small sets, try all permutations (brute force TSP)
-  if (remainingDeliveries.length <= 8) {
-    const permutations = generatePermutations(remainingDeliveries);
-    let bestRoute = [fixedFirst, ...remainingDeliveries];
-    let bestScore = calculateRouteScore([fixedFirst, ...remainingDeliveries], origin, mode, vehicleCO2);
-    
-    for (const perm of permutations) {
-      const route = [fixedFirst, ...perm];
-      const score = calculateRouteScore(route, origin, mode, vehicleCO2);
-      
-      if (mode === 'efficiency' ? score > bestScore : score < bestScore) {
-        bestScore = score;
-        bestRoute = route;
-      }
-    }
-    
-    return bestRoute;
-  }
-  
-  // For larger sets, use nearest neighbor heuristic
-  return nearestNeighborOptimization(origin, fixedFirst, remainingDeliveries);
-}
-
-function calculateRouteScore(route: OrderInput[], origin: [number, number], mode: 'distance' | 'co2' | 'efficiency', vehicleCO2: number): number {
-  let totalDistance = 0;
-  let currentPos = origin;
-  
-  for (const delivery of route) {
-    const distance = haversineDistance(currentPos[1], currentPos[0], delivery.coordinates[1], delivery.coordinates[0]);
-    totalDistance += distance;
-    currentPos = delivery.coordinates;
-  }
-  
-  // Return to depot
-  totalDistance += haversineDistance(currentPos[1], currentPos[0], origin[1], origin[0]);
-  
-  if (mode === 'distance') {
-    return totalDistance;
-  } else if (mode === 'co2') {
-    return totalDistance * vehicleCO2;
-  } else { // efficiency
-    return route.length / totalDistance;
-  }
-}
-
-function generatePermutations<T>(array: T[]): T[][] {
-  if (array.length <= 1) return [array];
-  
-  const result: T[][] = [];
-  for (let i = 0; i < array.length; i++) {
-    const current = array[i];
-    const remaining = array.slice(0, i).concat(array.slice(i + 1));
-    const remainingPermutations = generatePermutations(remaining);
-    
-    for (const perm of remainingPermutations) {
-      result.push([current, ...perm]);
-    }
-  }
-  
-  return result;
-}
-
-function nearestNeighborOptimization(origin: [number, number], fixedFirst: OrderInput, remaining: OrderInput[]): OrderInput[] {
-  const result = [fixedFirst];
-  const unvisited = [...remaining];
-  let currentPos = fixedFirst.coordinates;
-  
-  while (unvisited.length > 0) {
-    let nearestIndex = 0;
-    let nearestDistance = haversineDistance(currentPos[1], currentPos[0], unvisited[0].coordinates[1], unvisited[0].coordinates[0]);
-    
-    for (let i = 1; i < unvisited.length; i++) {
-      const distance = haversineDistance(currentPos[1], currentPos[0], unvisited[i].coordinates[1], unvisited[i].coordinates[0]);
-      if (distance < nearestDistance) {
-        nearestDistance = distance;
-        nearestIndex = i;
-      }
-    }
-    
-    const nearest = unvisited.splice(nearestIndex, 1)[0];
-    result.push(nearest);
-    currentPos = nearest.coordinates;
-  }
-  
-  return result;
 }
 
 function selectOptimalVehicleForRoute(deliveries: OrderInput[], availableVehicles: any[]): any {
@@ -394,7 +272,7 @@ serve(async (req) => {
       throw new Error('MAPBOX_API_KEY not configured');
     }
 
-    console.log('Processing', deliveries.length, 'deliveries with region-based TSP optimization');
+    console.log('Processing', deliveries.length, 'deliveries with advanced optimization');
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -410,64 +288,38 @@ serve(async (req) => {
       throw new Error('No vehicles available');
     }
 
-    // Step 1: Sort all deliveries by timestamp
-    const sortedDeliveries = sortDeliveriesByTimestamp(deliveries);
-    console.log('Sorted deliveries by timestamp');
+    // Group deliveries by 2-hour time windows
+    const timeBuckets = groupByTimeWindow(deliveries);
+    console.log(`Grouped into ${timeBuckets.size} time buckets:`, Array.from(timeBuckets.keys()).map(b => formatTimeBucket(b)).join(', '));
     
-    // Step 2: Build routes one by one using region adjacency
+    // Process all time buckets
     const allRouteResults = [];
     const baseDate = new Date();
     const origin: [number, number] = coordinates[0];
-    let remainingDeliveries = [...sortedDeliveries];
-    let routeNumber = 1;
     
-    while (remainingDeliveries.length > 0) {
-      // Step 3: Select earliest package as fixed first stop
-      const firstPackage = remainingDeliveries[0];
-      const startRegion = firstPackage.region || firstPackage.zone_name || 'Center';
+    for (const [bucket, bucketDeliveries] of timeBuckets.entries()) {
+      console.log(`\nProcessing bucket ${formatTimeBucket(bucket)} with ${bucketDeliveries.length} deliveries`);
       
-      console.log(`\nRoute ${routeNumber}: Starting with package ${firstPackage.orderId} in region ${startRegion}`);
+      const totalWeight = bucketDeliveries.reduce((sum, d) => sum + d.weight_kg, 0);
+      const maxCapacity = Math.max(...vehicles.map(v => v.capacity_kg));
       
-      // Step 4: Determine allowed regions
-      const allowedRegions = getAllowedRegions(startRegion);
-      console.log(`  Allowed regions: ${allowedRegions.join(', ')}`);
+      // Split into vehicle loads if needed
+      const vehicleLoads = totalWeight > maxCapacity 
+        ? splitDeliveriesByCapacity(bucketDeliveries, vehicles)
+        : [bucketDeliveries];
       
-      // Step 5: Filter candidates by region
-      const candidates = remainingDeliveries.filter(d => {
-        const deliveryRegion = d.region || d.zone_name || 'Center';
-        return allowedRegions.includes(deliveryRegion);
-      });
+      console.log(`  Split into ${vehicleLoads.length} vehicle load(s)`);
       
-      console.log(`  Found ${candidates.length} candidates in allowed regions`);
-      
-      // Step 6: Select vehicle based on capacity
-      const candidatesWeight = candidates.reduce((sum, d) => sum + d.weight_kg, 0);
-      let routeDeliveries = candidates;
-      
-      // Split by capacity if needed
-      if (candidatesWeight > Math.max(...vehicles.map(v => v.capacity_kg))) {
-        const maxCapacity = Math.max(...vehicles.map(v => v.capacity_kg));
-        routeDeliveries = [firstPackage];
-        let currentWeight = firstPackage.weight_kg;
+      for (let loadIndex = 0; loadIndex < vehicleLoads.length; loadIndex++) {
+        const loadDeliveries = vehicleLoads[loadIndex];
+        const loadWeight = loadDeliveries.reduce((sum, d) => sum + d.weight_kg, 0);
         
-        for (let i = 1; i < candidates.length; i++) {
-          if (currentWeight + candidates[i].weight_kg <= maxCapacity) {
-            routeDeliveries.push(candidates[i]);
-            currentWeight += candidates[i].weight_kg;
-          }
-        }
-      }
-      
-      const loadWeight = routeDeliveries.reduce((sum, d) => sum + d.weight_kg, 0);
-      const selectedVehicle = selectOptimalVehicleForRoute(routeDeliveries, vehicles);
-      console.log(`  Vehicle: ${selectedVehicle.type}, ${routeDeliveries.length} deliveries, ${loadWeight.toFixed(2)}kg`);
-      
-      // Step 7: Optimize route using TSP (first package is fixed)
-      const [fixed, ...toOptimize] = routeDeliveries;
-      const optimizedRoute = optimizeRouteWithTSP(origin, fixed, toOptimize, 'distance', selectedVehicle.co2_per_km);
-      
-      // Step 8: Calculate times for optimized route
-      const optimizedVisits = optimizeRouteSequence(origin, optimizedRoute, baseDate);
+        // Select optimal vehicle
+        const selectedVehicle = selectOptimalVehicleForRoute(loadDeliveries, vehicles);
+        console.log(`  Load ${loadIndex + 1}: ${loadDeliveries.length} deliveries, ${loadWeight.toFixed(2)}kg -> ${selectedVehicle.type}`);
+        
+        // Optimize sequence and calculate times
+        const optimizedVisits = optimizeRouteSequence(origin, loadDeliveries, baseDate);
         
         // Build coordinates for route
         const optimizedCoordinates = [
@@ -573,9 +425,8 @@ serve(async (req) => {
 
         allRouteResults.push({
           route_id: routeData.id,
-          route_number: routeNumber,
-          starting_package: firstPackage.orderId,
-          allowed_regions: allowedRegions,
+          time_bucket: bucket,
+          time_bucket_label: formatTimeBucket(bucket),
           vehicle: selectedVehicle,
           polyline: route.geometry.coordinates,
           visits: optimizedVisits,
@@ -584,13 +435,9 @@ serve(async (req) => {
           time_minutes: cumulativeTime / 60,
           co2_kg: totalCO2,
           weight_kg: loadWeight,
-          deliveries_count: optimizedVisits.length,
-          efficiency: optimizedVisits.length / totalDistanceKm
+          deliveries_count: optimizedVisits.length
         });
-        
-        // Remove assigned deliveries from pool
-        remainingDeliveries = remainingDeliveries.filter(d => !routeDeliveries.includes(d));
-        routeNumber++;
+      }
     }
     
     // Calculate totals and CO2 savings
@@ -603,12 +450,9 @@ serve(async (req) => {
     const worstCaseCO2 = totalDistance * 0.28; // truck emissions
     const co2Saved = worstCaseCO2 - totalCO2;
     
-    const avgEfficiency = totalDeliveries / totalDistance;
-    
-    console.log(`\n✓ Region-based TSP optimization complete: ${allRouteResults.length} routes, ${totalDeliveries}/${deliveries.length} deliveries`);
+    console.log(`\n✓ Optimization complete: ${allRouteResults.length} routes, ${totalDeliveries}/${deliveries.length} deliveries`);
     console.log(`  Distance: ${totalDistance.toFixed(2)}km, Time: ${totalTime.toFixed(1)}min`);
     console.log(`  CO2: ${totalCO2.toFixed(2)}kg (saved ${co2Saved.toFixed(2)}kg vs trucks)`);
-    console.log(`  Efficiency: ${avgEfficiency.toFixed(2)} deliveries/km`);
 
     return new Response(JSON.stringify({
       success: true,
@@ -621,8 +465,7 @@ serve(async (req) => {
         total_time_minutes: totalTime,
         total_co2_kg: totalCO2,
         co2_saved_kg: co2Saved,
-        average_efficiency: avgEfficiency,
-        optimization_mode: 'distance'
+        time_buckets_used: Array.from(new Set(allRouteResults.map(r => r.time_bucket_label)))
       }
     }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
