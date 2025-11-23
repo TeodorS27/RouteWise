@@ -111,7 +111,15 @@ const getZones = (): Zone[] => {
     if (osmZones) {
       const parsed = JSON.parse(osmZones);
       console.log('Using OpenStreetMap zone data');
-      return parsed;
+      // CRITICAL FIX: Convert all OSM zones to simple Polygons (first part only)
+      // This fixes the filling issue with MultiPolygons
+      return parsed.map((z: any) => ({
+        ...z,
+        coordinates: Array.isArray(z.coordinates[0][0][0]) 
+          ? z.coordinates[0]  // MultiPolygon -> take first polygon part
+          : z.coordinates,     // Already simple Polygon
+        geometryType: 'Polygon'
+      }));
     }
   } catch (error) {
     console.error('Error loading OSM zones:', error);
@@ -458,12 +466,23 @@ export const CourierMap = () => {
     try {
       // Load zone boundaries from OpenStreetMap if available, otherwise use local data
       const loadedZones = getZones();
-      setZones(loadedZones);
+      
+      // CRITICAL: Always add Sostro from local data (OSM doesn't return it)
+      const sostroFromLocal = ljubljanaZones.find(z => z.id === 'sostro');
+      const hasSostro = loadedZones.some(z => z.id === 'sostro');
+      
+      let finalZones = [...loadedZones];
+      if (!hasSostro && sostroFromLocal) {
+        finalZones.push(sostroFromLocal);
+        console.log('Added Sostro from local data');
+      }
+      
+      setZones(finalZones);
       
       // Check if we're using OSM data
       const usingOSM = localStorage.getItem('ljubljanaZonesOSM') !== null;
-      toast.success(`Loaded ${loadedZones.length} district boundaries ${usingOSM ? 'from OpenStreetMap' : '(approximate)'}`);
-      return loadedZones;
+      toast.success(`Loaded ${finalZones.length} district boundaries ${usingOSM ? 'from OpenStreetMap' : '(approximate)'}`);
+      return finalZones;
     } catch (error) {
       console.error('Failed to load zones:', error);
       toast.error('Failed to load zone boundaries');

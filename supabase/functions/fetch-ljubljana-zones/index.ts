@@ -54,16 +54,17 @@ serve(async (req) => {
     console.log('Fetching Ljubljana zone boundaries from OpenStreetMap...');
     
     // Overpass API query for Ljubljana area and its subdivisions
-    // Using relation search for Ljubljana city and its districts
     const overpassQuery = `
 [out:json][timeout:90];
 // Get Ljubljana city area
 area["name"="Ljubljana"]["boundary"="administrative"]["admin_level"="8"]->.a;
-// Get all district relations within Ljubljana
+// Get all district relations within Ljubljana, including Sostro
 (
-  relation(area.a)["boundary"="administrative"];
-  relation(area.a)["place"="suburb"];
+  relation(area.a)["boundary"="administrative"]["name"];
+  relation(area.a)["place"="suburb"]["name"];
   relation(area.a)["name"~"Četrtna skupnost"];
+  relation(area.a)["name"="Četrtna skupnost Sostro"];
+  relation["name"~"Sostro"]["admin_level"](area.a);
 );
 out geom;
     `.trim();
