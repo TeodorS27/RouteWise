@@ -375,6 +375,48 @@ serve(async (req) => {
       
       const totalCO2 = totalDistance * currentVehicle.co2_per_km;
       
+      // Calculate detailed segments
+      const segments: any[] = [];
+      let cumulativeDistance = 0;
+      let cumulativeTime = 0;
+      
+      for (let i = 0; i < coordinates.length - 1; i++) {
+        const [lon1, lat1] = coordinates[i];
+        const [lon2, lat2] = coordinates[i + 1];
+        const segmentDistance = haversineDistance(lat1, lon1, lat2, lon2);
+        const segmentTime = (segmentDistance / AVERAGE_SPEED_KMH) * 60; // minutes
+        
+        cumulativeDistance += segmentDistance;
+        cumulativeTime += segmentTime;
+        
+        let fromAddress = DEPOT_LOCATION.name;
+        let toAddress = DEPOT_LOCATION.name;
+        let fromTime = null;
+        let toTime = null;
+        
+        if (i > 0) {
+          fromAddress = optimizedStops[i - 1].address;
+          fromTime = optimizedStops[i - 1].departure_time;
+        }
+        if (i < optimizedStops.length) {
+          toAddress = optimizedStops[i].address;
+          toTime = optimizedStops[i].arrival_time;
+        }
+        
+        segments.push({
+          segment_number: i + 1,
+          from_address: fromAddress,
+          to_address: toAddress,
+          from_time: fromTime,
+          to_time: toTime,
+          distance_km: segmentDistance,
+          time_minutes: segmentTime,
+          cumulative_distance_km: cumulativeDistance,
+          cumulative_time_minutes: cumulativeTime,
+          co2_kg: segmentDistance * currentVehicle.co2_per_km
+        });
+      }
+      
       // Check if route can be completed within time window
       if (totalTime > windowDurationMinutes) {
         console.log(`  Route exceeds time window (${totalTime.toFixed(0)} > ${windowDurationMinutes} minutes), moving to next vehicle`);
@@ -425,6 +467,7 @@ serve(async (req) => {
         vehicle: currentVehicle,
         polyline: routePolyline,
         visits: optimizedStops,
+        segments: segments,
         distance_km: totalDistance,
         time_minutes: totalTime,
         co2_kg: totalCO2,
