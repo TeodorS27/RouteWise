@@ -25,18 +25,18 @@ const Index = () => {
         if (error) throw error;
         
         if (data?.success && data?.zones?.length > 0) {
-          console.log(`[${timestamp}] Fetched ${data.zones.length} zones`);
+          console.log(`[${timestamp}] Fetched ${data.zones.length} zones from ArcGIS`);
           data.zones.forEach((zone: any) => {
-            console.log(`  ${zone.name}: ${zone.coordinates.length} separate parts`);
+            console.log(`  ${zone.name} (${zone.id})`);
           });
           
-          // Store with timestamp
-          localStorage.setItem('ljubljanaZonesOSM', JSON.stringify(data.zones));
+          // Store with timestamp using new key
+          localStorage.setItem('ljubljanaZones', JSON.stringify(data.zones));
           localStorage.setItem('zonesTimestamp', timestamp.toString());
           
           toast({
-            title: "Fresh Zone Data Loaded",
-            description: `${data.zones.length} districts with ${data.zones.reduce((sum: number, z: any) => sum + z.coordinates.length, 0)} separate parts`,
+            title: "Districts Loaded",
+            description: `${data.zones.length} Ljubljana districts loaded successfully`,
           });
         }
       } catch (error) {
