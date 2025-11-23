@@ -8,12 +8,14 @@ const Index = () => {
   const [zonesReady, setZonesReady] = useState(false);
 
   useEffect(() => {
-    const fetchAndUpdateZones = async () => {
-      try {
-        // FORCE REFRESH: Clear old zone data to ensure we use the latest
-        localStorage.removeItem('ljubljanaZonesOSM');
-        
-        console.log('Fetching Ljubljana zones from OpenStreetMap...');
+  const fetchAndUpdateZones = async () => {
+    try {
+      // CRITICAL: Clear ALL zone caches
+      localStorage.removeItem('ljubljanaZonesOSM');
+      localStorage.removeItem('ljubljanaZones');
+      sessionStorage.clear();
+      
+      console.log('Fetching Ljubljana zones from OpenStreetMap (all caches cleared)...');
         const { data, error } = await supabase.functions.invoke('fetch-ljubljana-zones');
         
         if (error) throw error;
